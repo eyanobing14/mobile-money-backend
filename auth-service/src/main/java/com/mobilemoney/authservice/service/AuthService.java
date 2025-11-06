@@ -20,6 +20,8 @@ public class AuthService {
 
     private static final Pattern PHONE_PATTERN = Pattern.compile("^\\+[0-9]{8,15}$");
     private static final Pattern PIN_PATTERN = Pattern.compile("^[0-9]{4,6}$");
+    private static final int MAX_FAILED_ATTEMPTS = 5;
+    private static final int LOCK_TIME_DURATION = 30; // minutes
 
     @Transactional
     public User register(RegisterRequest req) {
@@ -56,6 +58,8 @@ public class AuthService {
                 .passwordHash(req.password() != null ? passwordEncoder.encode(req.password()) : null)
                 .isActive(true)
                 .createdAt(LocalDateTime.now())
+                .failedLoginAttempts(0)
+                .accountLockedUntil(null)
                 .build();
 
         return userRepo.save(user);
@@ -67,15 +71,29 @@ public class AuthService {
                 .or(() -> userRepo.findByEmail(req.identifier()))
                 .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
 
-        if (!user.isActive()) {
+        // VÉRIFIER SI LE COMPTE EST BLOQUÉ
+        if (isAccountLocked(user)) {
+            throw new RuntimeException("Compte temporairement bloqué. Réessayez dans " +
+                    getRemainingLockTime(user) + " minutes");
+        }
+
+        if (Boolean.FALSE.equals(user.getIsActive())) {
             throw new RuntimeException("Compte désactivé");
         }
 
         // Déterminer quel credential vérifier selon le rôle
         String storedCredential = getStoredCredentialForRole(user);
-        if (!passwordEncoder.matches(req.credential(), storedCredential)) {
-            throw new RuntimeException("Identifiants incorrects");
+        boolean isCredentialValid = passwordEncoder.matches(req.credential(), storedCredential);
+
+        if (!isCredentialValid) {
+            // INCrémenter les tentatives échouées
+            handleFailedLoginAttempt(user);
+            throw new RuntimeException("Identifiants incorrects. Tentatives restantes: " +
+                    (MAX_FAILED_ATTEMPTS - getFailedAttempts(user)));
         }
+
+        // RÉINITIALISER les tentatives échouées en cas de succès
+        resetFailedLoginAttempts(user);
 
         // Mise à jour dernière connexion
         user.setLastLogin(LocalDateTime.now());
@@ -95,7 +113,65 @@ public class AuthService {
         );
     }
 
-    // NOUVELLE MÉTHODE AVEC CREDENTIAL
+    // NOUVELLE MÉTHODE : Obtenir le nombre de tentatives (gère les null)
+    private int getFailedAttempts(User user) {
+        return user.getFailedLoginAttempts() != null ? user.getFailedLoginAttempts() : 0;
+    }
+
+    // NOUVELLE MÉTHODE : Gérer les tentatives échouées
+    private void handleFailedLoginAttempt(User user) {
+        int currentAttempts = getFailedAttempts(user);
+        int newFailedAttempts = currentAttempts + 1;
+        user.setFailedLoginAttempts(newFailedAttempts);
+
+        if (newFailedAttempts >= MAX_FAILED_ATTEMPTS) {
+            // Bloquer le compte pour 30 minutes
+            user.setAccountLockedUntil(LocalDateTime.now().plusMinutes(LOCK_TIME_DURATION));
+            user.setFailedLoginAttempts(0); // Reset pour éviter accumulation
+        }
+
+        userRepo.save(user);
+    }
+
+    // NOUVELLE MÉTHODE : Réinitialiser les tentatives après succès
+    private void resetFailedLoginAttempts(User user) {
+        if (getFailedAttempts(user) > 0) {
+            user.setFailedLoginAttempts(0);
+            user.setAccountLockedUntil(null);
+            userRepo.save(user);
+        }
+    }
+
+    // NOUVELLE MÉTHODE : Vérifier si le compte est bloqué
+    private boolean isAccountLocked(User user) {
+        if (user.getAccountLockedUntil() == null) {
+            return false;
+        }
+
+        if (LocalDateTime.now().isBefore(user.getAccountLockedUntil())) {
+            return true;
+        } else {
+            // Débloquer automatiquement après expiration
+            user.setAccountLockedUntil(null);
+            userRepo.save(user);
+            return false;
+        }
+    }
+
+    // NOUVELLE MÉTHODE : Obtenir le temps de blocage restant
+    private long getRemainingLockTime(User user) {
+        if (user.getAccountLockedUntil() == null) {
+            return 0;
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        if (now.isBefore(user.getAccountLockedUntil())) {
+            return java.time.Duration.between(now, user.getAccountLockedUntil()).toMinutes();
+        }
+        return 0;
+    }
+
+    // MÉTHODE REFRESH TOKEN AVEC CREDENTIAL
     public TokenResponse refreshToken(String refreshToken, String credential) {
         // 1. Valider le refresh token
         if (!jwtService.validateToken(refreshToken)) {
@@ -107,14 +183,19 @@ public class AuthService {
         User user = userRepo.findById(Long.valueOf(userId))
                 .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
 
-        // 3. VÉRIFICATION DU CREDENTIAL (NOUVEAU)
-        if (!validateCredential(user, credential)) {
-            throw new RuntimeException("Credential incorrect");
+        // 3. Vérifier si le compte est bloqué
+        if (isAccountLocked(user)) {
+            throw new RuntimeException("Compte temporairement bloqué. Réessayez dans " +
+                    getRemainingLockTime(user) + " minutes");
         }
 
-        // 4. Vérifier que le compte est actif
-        if (!user.isActive()) {
+        if (Boolean.FALSE.equals(user.getIsActive())) {
             throw new RuntimeException("Compte désactivé");
+        }
+
+        // 4. VÉRIFICATION DU CREDENTIAL
+        if (!validateCredential(user, credential)) {
+            throw new RuntimeException("Credential incorrect");
         }
 
         // 5. Générer NOUVEL access token

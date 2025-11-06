@@ -34,8 +34,15 @@ public class User {
     private LocalDateTime createdAt = LocalDateTime.now();
 
     @Column(name = "is_active")
-    private boolean isActive = true;
+    private Boolean isActive = true;
 
     @Column(name = "last_login")
     private LocalDateTime lastLogin;
+
+    // CORRECTION : Utiliser Integer au lieu de int
+    @Column(name = "failed_login_attempts")
+    private Integer failedLoginAttempts = 0;
+
+    @Column(name = "account_locked_until")
+    private LocalDateTime accountLockedUntil;
 }
