@@ -34,9 +34,10 @@ public class AuthController {
     }
 
     @PostMapping("/token/refresh")
-    @Operation(summary = "Rafraîchir l'Access Token", description = "Envoie le refresh_token pour obtenir un nouvel access_token")
+    @Operation(summary = "Rafraîchir l'Access Token",
+            description = "Envoie le refresh_token + credential (PIN/password) pour obtenir un nouvel access_token")
     public ResponseEntity<TokenResponse> refreshToken(@Valid @RequestBody RefreshRequest req) {
-        return ResponseEntity.ok(authService.refreshToken(req.refresh_token()));
+        return ResponseEntity.ok(authService.refreshToken(req.refresh_token(), req.credential()));
     }
 
     @PostMapping("/logout")

@@ -95,15 +95,29 @@ public class AuthService {
         );
     }
 
-    public TokenResponse refreshToken(String refreshToken) {
+    // NOUVELLE MÉTHODE AVEC CREDENTIAL
+    public TokenResponse refreshToken(String refreshToken, String credential) {
+        // 1. Valider le refresh token
         if (!jwtService.validateToken(refreshToken)) {
             throw new RuntimeException("Refresh token invalide");
         }
 
+        // 2. Extraire l'ID utilisateur
         String userId = jwtService.getUserIdFromToken(refreshToken);
         User user = userRepo.findById(Long.valueOf(userId))
                 .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
 
+        // 3. VÉRIFICATION DU CREDENTIAL (NOUVEAU)
+        if (!validateCredential(user, credential)) {
+            throw new RuntimeException("Credential incorrect");
+        }
+
+        // 4. Vérifier que le compte est actif
+        if (!user.isActive()) {
+            throw new RuntimeException("Compte désactivé");
+        }
+
+        // 5. Générer NOUVEL access token
         String newAccessToken = jwtService.generateAccessToken(user);
 
         return new TokenResponse(
@@ -114,6 +128,12 @@ public class AuthService {
                 2592000L,
                 new UserResponse(user.getIdUser(), user.getRole(), user.getUsername())
         );
+    }
+
+    // MÉTHODE POUR VALIDER LE CREDENTIAL
+    private boolean validateCredential(User user, String credential) {
+        String storedCredential = getStoredCredentialForRole(user);
+        return passwordEncoder.matches(credential, storedCredential);
     }
 
     private void validateRoleAndCredentials(String role, String pin, String password) {
