@@ -69,4 +69,25 @@ public class JwtService {
     public String getUserIdFromToken(String token) {
         return extractClaims(token).getSubject();
     }
+
+    // Ajouter ces méthodes dans JwtService.java
+    public String generatePasswordResetToken(User user) {
+        return Jwts.builder()
+                .setSubject(user.getIdUser().toString())
+                .claim("purpose", "password_reset")
+                .claim("email", user.getEmail())
+                .setIssuedAt(new Date())
+                .setExpiration(new Date(System.currentTimeMillis() + 900000)) // 15 min
+                .signWith(getSigningKey())
+                .compact();
+    }
+
+    public boolean isPasswordResetToken(String token) {
+        try {
+            Claims claims = extractClaims(token);
+            return "password_reset".equals(claims.get("purpose"));
+        } catch (Exception e) {
+            return false;
+        }
+    }
 }

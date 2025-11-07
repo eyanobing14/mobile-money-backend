@@ -3,6 +3,7 @@ package com.mobilemoney.authservice.controller;
 import com.mobilemoney.authservice.dto.*;
 import com.mobilemoney.authservice.service.AuthService;
 import com.mobilemoney.authservice.service.JwtService;
+import com.mobilemoney.authservice.service.PasswordResetService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -11,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.Map;
 
 @RestController
@@ -20,6 +22,7 @@ import java.util.Map;
 public class AuthController {
     private final AuthService authService;
     private final JwtService jwtService;
+    private final PasswordResetService passwordResetService;
 
     @PostMapping("/register")
     @Operation(summary = "Créer un compte", description = "Crée un utilisateur dans la table users")
@@ -74,5 +77,37 @@ public class AuthController {
                 LocalDateTime.now().toString()
         );
         return ResponseEntity.badRequest().body(error);
+    }
+
+    @PostMapping("/password-reset/request")
+    @Operation(summary = "Demander un reset de mot de passe",
+            description = "Envoie un OTP par email à l'utilisateur administrateur")
+    public ResponseEntity<Void> requestPasswordReset(@Valid @RequestBody PasswordResetRequest request) {
+        passwordResetService.requestPasswordReset(request);
+        return ResponseEntity.accepted().build();
+    }
+
+    @PostMapping("/password-reset/verify")
+    @Operation(summary = "Vérifier l'OTP",
+            description = "Vérifie l'OTP reçu par email et retourne un token pour le reset")
+    public ResponseEntity<Map<String, String>> verifyOTP(@Valid @RequestBody PasswordResetVerify request) {
+        Map<String, String> response = passwordResetService.verifyOTP(request);
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/password-reset/confirm")
+    @Operation(summary = "Confirmer le reset",
+            description = "Utilise le token d'autorisation (Bearer) pour définir un nouveau credential (PIN ou Password selon le rôle)")
+    public ResponseEntity<Map<String, String>> confirmPasswordReset(
+            @RequestHeader("Authorization") String authHeader,
+            @Valid @RequestBody CredentialResetConfirm request) {
+
+        passwordResetService.confirmPasswordReset(authHeader, request);
+
+        Map<String, String> response = new HashMap<>();
+        response.put("message", "Credential réinitialisé avec succès");
+        response.put("type", "Votre " + (request.newCredential().length() <= 6 ? "PIN" : "mot de passe") + " a été mis à jour");
+
+        return ResponseEntity.ok(response);
     }
 }
