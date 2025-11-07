@@ -2,6 +2,7 @@ package com.mobilemoney.authservice.controller;
 
 import com.mobilemoney.authservice.dto.*;
 import com.mobilemoney.authservice.service.AuthService;
+import com.mobilemoney.authservice.service.JwtService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -18,6 +19,7 @@ import java.util.Map;
 @Tag(name = "Authentification", description = "API de gestion de l'authentification")
 public class AuthController {
     private final AuthService authService;
+    private final JwtService jwtService;
 
     @PostMapping("/register")
     @Operation(summary = "Créer un compte", description = "Crée un utilisateur dans la table users")
@@ -41,10 +43,27 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    @Operation(summary = "Se déconnecter", description = "Révoque le refresh_token actuel")
-    public ResponseEntity<Void> logout() {
-        // Pour l'instant, simple retour 204 - implémentation de révocation à venir
+    @Operation(summary = "Se déconnecter", description = "Révoque le refresh token actuel")
+    public ResponseEntity<Void> logout(@RequestHeader("Authorization") String authHeader) {
+        String refreshToken = extractTokenFromHeader(authHeader);
+        authService.logout(refreshToken);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/logout-all")
+    @Operation(summary = "Déconnexion de tous les appareils", description = "Révoque tous les refresh tokens de l'utilisateur")
+    public ResponseEntity<Void> logoutAll(@RequestHeader("Authorization") String authHeader) {
+        String accessToken = extractTokenFromHeader(authHeader);
+        String userId = jwtService.getUserIdFromToken(accessToken);
+        authService.logoutAllDevices(Long.valueOf(userId));
+        return ResponseEntity.noContent().build();
+    }
+
+    private String extractTokenFromHeader(String authHeader) {
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            return authHeader.substring(7);
+        }
+        throw new RuntimeException("Token manquant ou invalide dans l'en-tête Authorization");
     }
 
     @ExceptionHandler(RuntimeException.class)

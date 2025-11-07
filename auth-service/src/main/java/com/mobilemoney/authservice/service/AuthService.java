@@ -1,6 +1,7 @@
 package com.mobilemoney.authservice.service;
 
 import com.mobilemoney.authservice.dto.*;
+import com.mobilemoney.authservice.entity.RefreshToken;
 import com.mobilemoney.authservice.entity.User;
 import com.mobilemoney.authservice.repository.UserRepo;
 import jakarta.transaction.Transactional;
@@ -17,6 +18,7 @@ public class AuthService {
     private final UserRepo userRepo;
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
+    private final RefreshTokenService refreshTokenService;
 
     private static final Pattern PHONE_PATTERN = Pattern.compile("^\\+[0-9]{8,15}$");
     private static final Pattern PIN_PATTERN = Pattern.compile("^[0-9]{4,6}$");
@@ -101,7 +103,7 @@ public class AuthService {
 
         // Génération des tokens
         String accessToken = jwtService.generateAccessToken(user);
-        String refreshToken = jwtService.generateRefreshToken(user);
+        String refreshToken = refreshTokenService.createRefreshToken(user);
 
         return new TokenResponse(
                 accessToken,
@@ -111,6 +113,49 @@ public class AuthService {
                 2592000L, // 30 jours en secondes
                 new UserResponse(user.getIdUser(), user.getRole(), user.getUsername())
         );
+    }
+
+    public TokenResponse refreshToken(String refreshToken, String credential) {
+        // 1. Vérifier que le refresh token est stocké et valide
+        RefreshToken storedToken = refreshTokenService.verifyRefreshToken(refreshToken);
+        User user = storedToken.getUser();
+
+        // 2. Vérifications de sécurité
+        if (isAccountLocked(user)) {
+            throw new RuntimeException("Compte temporairement bloqué. Réessayez dans " +
+                    getRemainingLockTime(user) + " minutes");
+        }
+
+        if (Boolean.FALSE.equals(user.getIsActive())) {
+            throw new RuntimeException("Compte désactivé");
+        }
+
+        // 3. Validation du credential
+        if (!validateCredential(user, credential)) {
+            throw new RuntimeException("Credential incorrect");
+        }
+
+        // 4. Générer NOUVEL access token
+        String newAccessToken = jwtService.generateAccessToken(user);
+
+        return new TokenResponse(
+                newAccessToken,
+                refreshToken, // On garde le même refresh token
+                "Bearer",
+                900L,
+                2592000L,
+                new UserResponse(user.getIdUser(), user.getRole(), user.getUsername())
+        );
+    }
+
+    @Transactional
+    public void logout(String refreshToken) {
+        refreshTokenService.revokeToken(refreshToken);
+    }
+
+    @Transactional
+    public void logoutAllDevices(Long userId) {
+        refreshTokenService.revokeAllUserTokens(userId);
     }
 
     // MÉTHODE : Obtenir le nombre de tentatives (gère les null)
@@ -187,47 +232,6 @@ public class AuthService {
             userRepo.save(user);
             return 0;
         }
-    }
-
-    // MÉTHODE REFRESH TOKEN AVEC CREDENTIAL
-    public TokenResponse refreshToken(String refreshToken, String credential) {
-        // 1. Valider le refresh token
-        if (!jwtService.validateToken(refreshToken)) {
-            throw new RuntimeException("Refresh token invalide");
-        }
-
-        // 2. Extraire l'ID utilisateur
-        String userId = jwtService.getUserIdFromToken(refreshToken);
-        User user = userRepo.findById(Long.valueOf(userId))
-                .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
-
-        // 3. Vérifier si le compte est bloqué (cette méthode gère maintenant is_active)
-        if (isAccountLocked(user)) {
-            throw new RuntimeException("Compte temporairement bloqué. Réessayez dans " +
-                    getRemainingLockTime(user) + " minutes");
-        }
-
-        // 4. Vérifier explicitement is_active après le déverrouillage automatique
-        if (Boolean.FALSE.equals(user.getIsActive())) {
-            throw new RuntimeException("Compte désactivé");
-        }
-
-        // 5. VÉRIFICATION DU CREDENTIAL
-        if (!validateCredential(user, credential)) {
-            throw new RuntimeException("Credential incorrect");
-        }
-
-        // 6. Générer NOUVEL access token
-        String newAccessToken = jwtService.generateAccessToken(user);
-
-        return new TokenResponse(
-                newAccessToken,
-                refreshToken, // On garde le même refresh token
-                "Bearer",
-                900L,
-                2592000L,
-                new UserResponse(user.getIdUser(), user.getRole(), user.getUsername())
-        );
     }
 
     // MÉTHODE POUR VALIDER LE CREDENTIAL
