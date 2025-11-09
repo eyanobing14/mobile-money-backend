@@ -1,74 +1,50 @@
-version: '4'
+version: '3.8'
 
 services:
-  # Base de données PostgreSQL
   postgres:
     image: postgres:16
-    container_name: mobilemoney-postgres-dev
+    container_name: mobile-money-postgres
     environment:
-      POSTGRES_DB: mobilemoney_dev
+      POSTGRES_DB: mobile_money_db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: 1234
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data_dev:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data
     networks:
-      - mobilemoney-dev-network
+      - mobile-money-network
 
-  # Cache Redis
-  redis:
-    image: redis:7-alpine
-    container_name: mobilemoney-redis-dev
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data_dev:/data
-    networks:
-      - mobilemoney-dev-network
-
-  # Service Discovery (Eureka) - Optionnel pour dev
-  service-discovery:
-    image: springcloud/eureka
-    container_name: eureka-server-dev
-    ports:
-      - "8761:8761"
-    networks:
-      - mobilemoney-dev-network
-
-  # Auth Service en mode développement
-  auth-service:
-    build:
-      context: ./auth-service
-      dockerfile: Dockerfile
-    container_name: auth-service-dev
-    ports:
-      - "8081:8080"
+  pgadmin:
+    image: dpage/pgadmin4:9.4.0
+    container_name: mobile-money-pgadmin
     environment:
-      - SPRING_PROFILES_ACTIVE=dev
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/mobilemoney_dev
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=1234
-      - SPRING_REDIS_HOST=redis
-      - SPRING_REDIS_PORT=6379
-      - JWT_SECRET=dev-secret-key-change-in-production-2024
-      - JWT_EXPIRATION=86400000
-      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://service-discovery:8761/eureka
-    volumes:
-      - ./auth-service:/app
-      - /app/target
+      PGADMIN_DEFAULT_EMAIL: admin@mobilemoney.com
+      PGADMIN_DEFAULT_PASSWORD: admin123
+    ports:
+      - "8081:80"
     depends_on:
       - postgres
-      - redis
-      - service-discovery
     networks:
-      - mobilemoney-dev-network
-    restart: unless-stopped
+      - mobile-money-network
+
+  auth-service:
+    build: ./auth-service
+    container_name: auth-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mobile_money_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 1234
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres
+    networks:
+      - mobile-money-network
 
 volumes:
-  postgres_data_dev:
-  redis_data_dev:
+  postgres_data:
 
 networks:
-  mobilemoney-dev-network:
+  mobile-money-network:
     driver: bridge

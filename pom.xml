@@ -12,6 +12,7 @@
     <name>Mobile Money - Parent</name>
 
     <modules>
+        <module>user-service</module>
         <module>auth-service</module>
     </modules>
 
