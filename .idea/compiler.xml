@@ -9,6 +9,8 @@
         <outputRelativeToContentRoot value="true" />
         <module name="auth-service" />
         <module name="user-service" />
+        <module name="service-discovery" />
+        <module name="gateway-service" />
       </profile>
     </annotationProcessing>
   </component>
