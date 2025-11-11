@@ -1,9 +1,9 @@
 server:
   port: 8081
-  servlet:
-    context-path: /users
 
 spring:
+  application:
+    name: user-service
   datasource:
     url: jdbc:postgresql://localhost:5432/mobile_money_db
     username: postgres
@@ -19,11 +19,59 @@ spring:
         dialect: org.hibernate.dialect.PostgreSQLDialect
         format_sql: true
 
-# Configuration JWT (même secret que auth-service)
+# Eureka Client Configuration
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+  instance:
+    prefer-ip-address: true
+
+# Configuration JWT
 jwt:
   secret: "superlongsecretkeythatshouldbechangedinprod2025mobilemoneysecure"
 
+# Feign Configuration
+feign:
+  client:
+    config:
+      default:
+        connectTimeout: 10000
+        readTimeout: 10000
+        loggerLevel: full
+  circuitbreaker:
+    enabled: true
+
+# Actuator
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      enabled: true
+
+# Swagger
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+
+# 🆕 LOGGING CORRIGÉ - SANS ESPACE APRÈS LES DEUX-POINTS
 logging:
   level:
-    com.mobilemoney.userservice: DEBUG
-    org.springframework.security: DEBUG
+    # RÉDUIRE LES LOGS BRUYANTS
+    org.springframework.web.servlet.handler: ERROR
+    org.springframework.web.servlet.mvc.method: ERROR
+    org.springframework.security: INFO
+    com.mobilemoney.userservice: INFO
+    org.hibernate: WARN
+    org.apache.catalina: ERROR
+    # Garder seulement les logs importants en DEBUG
+    com.mobilemoney.userservice.config.JwtAuthenticationFilter: DEBUG
+    com.mobilemoney.userservice.aspect.MonitoringAspect: DEBUG
+    org.springframework.web.filter: ERROR
+    org.springframework.cloud.openfeign: DEBUG

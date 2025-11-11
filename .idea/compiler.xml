@@ -11,6 +11,7 @@
         <module name="user-service" />
         <module name="service-discovery" />
         <module name="gateway-service" />
+        <module name="wallet-service" />
       </profile>
     </annotationProcessing>
   </component>

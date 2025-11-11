@@ -1,9 +1,12 @@
 package com.mobilemoney.authservice.controller;
 
 import com.mobilemoney.authservice.dto.*;
+import com.mobilemoney.authservice.entity.User;
+import com.mobilemoney.authservice.repository.UserRepo;
 import com.mobilemoney.authservice.service.AuthService;
 import com.mobilemoney.authservice.service.JwtService;
 import com.mobilemoney.authservice.service.PasswordResetService;
+import io.jsonwebtoken.Claims;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -23,6 +26,7 @@ public class AuthController {
     private final AuthService authService;
     private final JwtService jwtService;
     private final PasswordResetService passwordResetService;
+    private final UserRepo userRepo;
 
     @PostMapping("/register")
     @Operation(summary = "Créer un compte", description = "Crée un utilisateur dans la table users")
@@ -109,5 +113,50 @@ public class AuthController {
         response.put("type", "Votre " + (request.newCredential().length() <= 6 ? "PIN" : "mot de passe") + " a été mis à jour");
 
         return ResponseEntity.ok(response);
+    }
+    // AJOUTER cette méthode dans AuthController.java
+
+// Dans AuthController.java - MODIFIER UNIQUEMENT cette méthode
+
+    @PostMapping("/validate-token")
+    @Operation(summary = "Valider un token JWT (pour communication inter-services)")
+    public ResponseEntity<TokenValidationResponse> validateToken(@RequestBody TokenValidationRequest request) {
+        // UTILISER LA VALIDATION DÉTAILLÉE
+        JwtService.TokenValidationResult result = jwtService.validateTokenDetailed(request.token());
+
+        if (result.isValid()) {
+            Claims claims = result.getClaims();
+
+            // Vérifier que l'utilisateur existe et est actif
+            User user = userRepo.findById(Long.valueOf(claims.getSubject()))
+                    .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
+
+            if (Boolean.FALSE.equals(user.getIsActive())) {
+                return ResponseEntity.ok(new TokenValidationResponse(
+                        false, null, null, null, null, false,
+                        "Compte désactivé", LocalDateTime.now()
+                ));
+            }
+
+            // Token valide
+            return ResponseEntity.ok(new TokenValidationResponse(
+                    true,
+                    user.getIdUser(),
+                    user.getRole(),
+                    user.getUsername(),
+                    user.getEmail(),
+                    user.getIsActive(),
+                    result.getMessage(),  // Message spécifique
+                    LocalDateTime.now()
+            ));
+
+        } else {
+            // Token invalide avec message spécifique
+            return ResponseEntity.ok(new TokenValidationResponse(
+                    false, null, null, null, null, null,
+                    result.getMessage(),  // Message spécifique (signature invalide, expiré, etc.)
+                    LocalDateTime.now()
+            ));
+        }
     }
 }

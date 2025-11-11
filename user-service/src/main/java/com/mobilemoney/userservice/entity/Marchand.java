@@ -1,11 +1,13 @@
 package com.mobilemoney.userservice.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "marchands")
-@Data
+@Getter
+@Setter
 public class Marchand {
     @Id
     @Column(name = "id_marchand")
@@ -21,4 +23,14 @@ public class Marchand {
 
     @Column(name = "business_name", nullable = false, length = 100)
     private String businessName;
+
+    // 🆕 toString() MANUEL pour éviter la récursion
+    @Override
+    public String toString() {
+        return "Marchand{" +
+                "idMarchand=" + idMarchand +
+                ", codeMarchand='" + codeMarchand + '\'' +
+                ", businessName='" + businessName + '\'' +
+                '}';
+    }
 }

@@ -4,14 +4,12 @@ import com.mobilemoney.userservice.dto.*;
 import com.mobilemoney.userservice.entity.User;
 import com.mobilemoney.userservice.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -35,14 +33,17 @@ public class UserService {
         public AccessDeniedException(String message) { super(message); }
     }
 
+    @Transactional(readOnly = true)
     public UserProfileResponse getMyProfile(Long userId) {
-        User user = findUserById(userId);
+        User user = findUserByIdWithRoleData(userId);
         return mapToUserProfileResponse(user);
     }
 
-    public UserProfileResponse getUserById(Long targetUserId, User requester) {
+    @Transactional(readOnly = true)
+    public UserProfileResponse getUserById(Long targetUserId, Long requesterId) {
+        User requester = findUserById(requesterId);
         validateAdminAccess(requester);
-        User user = findUserById(targetUserId);
+        User user = findUserByIdWithRoleData(targetUserId);
         return mapToUserProfileResponse(user);
     }
 
@@ -70,35 +71,16 @@ public class UserService {
             user.setEmail(request.email());
         }
 
+        // Mise à jour des codes métier selon le rôle
+        updateRoleSpecificCodes(user, request);
+
         user.setUpdatedAt(LocalDateTime.now());
         User savedUser = userRepository.save(user);
         return mapToUserProfileResponse(savedUser);
     }
 
-    public UserSearchResponse searchUsers(String query, String role, int page, int size, User requester) {
-        validateAdminAccess(requester);
-
-        Pageable pageable = PageRequest.of(page - 1, size, Sort.by("createdAt").descending());
-        Page<User> usersPage = (role != null)
-                ? userRepository.searchUsersByRole(query, role, pageable)
-                : userRepository.searchUsers(query, pageable);
-
-        List<UserProfileResponse> userProfiles = usersPage.getContent()
-                .stream()
-                .map(this::mapToUserProfileResponse)
-                .toList();
-
-        PaginationInfo pagination = new PaginationInfo(
-                page,
-                size,
-                usersPage.getTotalElements(),
-                usersPage.getTotalPages()
-        );
-
-        return new UserSearchResponse(userProfiles, pagination);
-    }
-
-    public Map<String, Object> toggleUserStatus(Long targetUserId, Boolean isActive, User requester) {
+    public Map<String, Object> toggleUserStatus(Long targetUserId, Boolean isActive, Long requesterId) {
+        User requester = findUserById(requesterId);
         validateStatusChangePermission(targetUserId, requester);
 
         User targetUser = findUserById(targetUserId);
@@ -119,6 +101,88 @@ public class UserService {
                 .orElseThrow(() -> new UserNotFoundException("Utilisateur non trouvé avec l'ID: " + userId));
     }
 
+    // MÉTHODE OPTIMISÉE POUR CHARGER SEULEMENT LE RÔLE NÉCESSAIRE
+    private User findUserByIdWithRoleData(Long userId) {
+        User user = findUserById(userId);
+
+        // CHARGEMENT SELECTIF BASÉ SUR LE RÔLE
+        switch (user.getRole()) {
+            case "client":
+                if (user.getClient() != null) {
+                    user.getClient().getCodeClient(); // Force le chargement
+                }
+                break;
+            case "marchand":
+                if (user.getMarchand() != null) {
+                    user.getMarchand().getCodeMarchand(); // Force le chargement
+                }
+                break;
+            case "agent":
+                if (user.getAgent() != null) {
+                    user.getAgent().getCodeAgent(); // Force le chargement
+                }
+                break;
+            case "admin":
+                if (user.getAdmin() != null) {
+                    user.getAdmin().getRegion(); // Force le chargement
+                }
+                break;
+            case "super_admin":
+                if (user.getSuperAdmin() != null) {
+                    user.getSuperAdmin().getGlobalAccess(); // Force le chargement
+                }
+                break;
+        }
+
+        return user;
+    }
+
+    private void updateRoleSpecificCodes(User user, UpdateProfileRequest request) {
+        switch (user.getRole()) {
+            case "client":
+                if (user.getClient() != null && request.codeClient() != null && !request.codeClient().isBlank()) {
+                    user.getClient().setCodeClient(request.codeClient());
+                }
+                break;
+
+            case "marchand":
+                if (user.getMarchand() != null) {
+                    if (request.codeMarchand() != null && !request.codeMarchand().isBlank()) {
+                        user.getMarchand().setCodeMarchand(request.codeMarchand());
+                    }
+                    if (request.businessName() != null && !request.businessName().isBlank()) {
+                        user.getMarchand().setBusinessName(request.businessName());
+                    }
+                }
+                break;
+
+            case "agent":
+                if (user.getAgent() != null) {
+                    if (request.codeAgent() != null && !request.codeAgent().isBlank()) {
+                        user.getAgent().setCodeAgent(request.codeAgent());
+                    }
+                    if (request.location() != null && !request.location().isBlank()) {
+                        user.getAgent().setLocation(request.location());
+                    }
+                }
+                break;
+        }
+    }
+
+    // MÉTHODE POUR HACHER LES CODES SENSIBLES
+    private String hashSensitiveCode(String code) {
+        if (code == null || code.isBlank()) {
+            return null;
+        }
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(code.getBytes());
+            return Base64.getEncoder().encodeToString(hash).substring(0, 10) + "***";
+        } catch (Exception e) {
+            return "HASH_ERROR";
+        }
+    }
+
     private UserProfileResponse mapToUserProfileResponse(User user) {
         return new UserProfileResponse(
                 user.getIdUser(),
@@ -129,16 +193,25 @@ public class UserService {
                 user.getIsActive(),
                 user.getCreatedAt(),
                 user.getLastLogin(),
-                user.getClient() != null ? new ClientInfo(user.getClient().getCodeClient()) : null,
-                user.getMarchand() != null ? new MarchandInfo(user.getMarchand().getCodeMarchand(), user.getMarchand().getBusinessName()) : null,
-                user.getAgent() != null ? new AgentInfo(
-                        user.getAgent().getCodeAgent(),
-                        user.getAgent().getLocation(),
-                        user.getAgent().getTotalCommissionEarned(),
-                        user.getAgent().getStatus()
-                ) : null,
-                user.getAdmin() != null ? new AdminInfo(user.getAdmin().getRegion(), user.getAdmin().getZone()) : null,
-                user.getSuperAdmin() != null ? new SuperAdminInfo(user.getSuperAdmin().getGlobalAccess()) : null
+                // CODES HACHÉS
+                user.getClient() != null ?
+                        new ClientInfo(hashSensitiveCode(user.getClient().getCodeClient())) : null,
+                user.getMarchand() != null ?
+                        new MarchandInfo(
+                                hashSensitiveCode(user.getMarchand().getCodeMarchand()),
+                                user.getMarchand().getBusinessName() // Business name non haché
+                        ) : null,
+                user.getAgent() != null ?
+                        new AgentInfo(
+                                hashSensitiveCode(user.getAgent().getCodeAgent()),
+                                user.getAgent().getLocation(),
+                                user.getAgent().getTotalCommissionEarned(),
+                                user.getAgent().getStatus()
+                        ) : null,
+                user.getAdmin() != null ?
+                        new AdminInfo(user.getAdmin().getRegion(), user.getAdmin().getZone()) : null,
+                user.getSuperAdmin() != null ?
+                        new SuperAdminInfo(user.getSuperAdmin().getGlobalAccess()) : null
         );
     }
 

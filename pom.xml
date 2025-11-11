@@ -16,6 +16,7 @@
         <module>auth-service</module>
         <module>service-discovery</module>
         <module>gateway-service</module>
+        <module>wallet-service</module>
     </modules>
 
     <properties>

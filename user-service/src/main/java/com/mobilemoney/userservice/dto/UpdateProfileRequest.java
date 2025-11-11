@@ -12,5 +12,12 @@ public record UpdateProfileRequest(
         String username,
 
         @Email(message = "Format d'email invalide")
-        String email
+        String email,
+
+        // CHAMPS MÉTIER OPTIONNELS
+        String codeClient,
+        String codeMarchand,
+        String businessName,
+        String codeAgent,
+        String location
 ) {}

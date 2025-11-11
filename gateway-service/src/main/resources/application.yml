@@ -6,84 +6,118 @@ spring:
     name: gateway-service
   cloud:
     gateway:
-      # Activation de la découverte automatique des services
       discovery:
         locator:
           enabled: true
           lower-case-service-id: true
 
-      # Configuration des routes manuelles
       routes:
-        # Route pour Auth Service
-        - id: auth-service
+        # Routes pour AUTH SERVICE - CORRIGÉES
+        - id: auth-service-api-v1
           uri: lb://auth-service
           predicates:
-            - Path=/auth/**
+            - Path=/auth/api/auth/v1/**
           filters:
-            - StripPrefix=1
-            - name: CircuitBreaker
-              args:
-                name: authService
-                fallbackUri: forward:/fallback/auth
+            - RewritePath=/auth/api/auth/v1/(?<segment>.*), /api/auth/v1/$\{segment}
 
-        # Route pour User Service
-        - id: user-service
+        - id: auth-service-api
+          uri: lb://auth-service
+          predicates:
+            - Path=/auth/api/**
+          filters:
+            - RewritePath=/auth/api/(?<segment>.*), /api/$\{segment}
+
+        - id: auth-service-actuator
+          uri: lb://auth-service
+          predicates:
+            - Path=/auth/actuator/**
+          filters:
+            - RewritePath=/auth/actuator/(?<segment>.*), /actuator/$\{segment}
+
+        - id: auth-service-swagger
+          uri: lb://auth-service
+          predicates:
+            - Path=/auth/swagger-ui/**
+          filters:
+            - RewritePath=/auth/swagger-ui/(?<segment>.*), /swagger-ui/$\{segment}
+
+        - id: auth-service-api-docs
+          uri: lb://auth-service
+          predicates:
+            - Path=/auth/v3/api-docs/**
+          filters:
+            - RewritePath=/auth/v3/api-docs/(?<segment>.*), /v3/api-docs/$\{segment}
+
+        - id: auth-service-webjars
+          uri: lb://auth-service
+          predicates:
+            - Path=/auth/webjars/**
+          filters:
+            - RewritePath=/auth/webjars/(?<segment>.*), /webjars/$\{segment}
+
+        - id: auth-service-resources
+          uri: lb://auth-service
+          predicates:
+            - Path=/auth/swagger-resources/**
+          filters:
+            - RewritePath=/auth/swagger-resources/(?<segment>.*), /swagger-resources/$\{segment}
+
+        # Routes pour USER SERVICE
+        - id: user-service-api-v1
           uri: lb://user-service
           predicates:
-            - Path=/users/**
+            - Path=/users/api/v1/**
           filters:
-            - StripPrefix=1
-            - name: CircuitBreaker
-              args:
-                name: userService
-                fallbackUri: forward:/fallback/user
+            - RewritePath=/users/api/v1/(?<segment>.*), /api/v1/$\{segment}
 
-        # Route de fallback global
-        - id: fallback-route
-          uri: http://localhost:8765
+        - id: user-service-api
+          uri: lb://user-service
           predicates:
-            - Path=/fallback/**
+            - Path=/users/api/**
+          filters:
+            - RewritePath=/users/api/(?<segment>.*), /api/$\{segment}
 
-# Eureka Client Configuration
+        - id: user-service-actuator
+          uri: lb://user-service
+          predicates:
+            - Path=/users/actuator/**
+          filters:
+            - RewritePath=/users/actuator/(?<segment>.*), /actuator/$\{segment}
+
+        - id: user-service-swagger
+          uri: lb://user-service
+          predicates:
+            - Path=/users/swagger-ui/**
+          filters:
+            - RewritePath=/users/swagger-ui/(?<segment>.*), /swagger-ui/$\{segment}
+
+        - id: user-service-api-docs
+          uri: lb://user-service
+          predicates:
+            - Path=/users/v3/api-docs/**
+          filters:
+            - RewritePath=/users/v3/api-docs/(?<segment>.*), /v3/api-docs/$\{segment}
+
+        - id: user-service-webjars
+          uri: lb://user-service
+          predicates:
+            - Path=/users/webjars/**
+          filters:
+            - RewritePath=/users/webjars/(?<segment>.*), /webjars/$\{segment}
+
+        - id: user-service-resources
+          uri: lb://user-service
+          predicates:
+            - Path=/users/swagger-resources/**
+          filters:
+            - RewritePath=/users/swagger-resources/(?<segment>.*), /swagger-resources/$\{segment}
+
+# Eureka
 eureka:
   client:
     service-url:
       defaultZone: http://localhost:8761/eureka/
-  instance:
-    prefer-ip-address: true
 
-# Circuit Breaker Configuration (Resilience4j)
-resilience4j:
-  circuitbreaker:
-    instances:
-      authService:
-        register-health-indicator: true
-        sliding-window-size: 10
-        failure-rate-threshold: 50
-        wait-duration-in-open-state: 10s
-        permitted-number-of-calls-in-half-open-state: 3
-      userService:
-        register-health-indicator: true
-        sliding-window-size: 10
-        failure-rate-threshold: 50
-        wait-duration-in-open-state: 10s
-        permitted-number-of-calls-in-half-open-state: 3
-
-# Actuator Configuration
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info,gateway,routes
-  endpoint:
-    health:
-      show-details: always
-    gateway:
-      enabled: true
-
-# Logging
 logging:
   level:
-    org.springframework.cloud.gateway: DEBUG
-    reactor.netty: DEBUG
-    com.netflix.eureka: INFO
+    org.springframework.cloud.gateway: TRACE

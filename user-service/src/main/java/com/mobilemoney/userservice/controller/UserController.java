@@ -1,7 +1,7 @@
 package com.mobilemoney.userservice.controller;
 
+import com.mobilemoney.userservice.config.CustomUserDetails;
 import com.mobilemoney.userservice.dto.*;
-import com.mobilemoney.userservice.entity.User;
 import com.mobilemoney.userservice.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,8 +27,8 @@ public class UserController {
 
     @GetMapping("/me")
     @Operation(summary = "Récupérer mon profil complet")
-    public ResponseEntity<UserProfileResponse> getMyProfile(@AuthenticationPrincipal User user) {
-        UserProfileResponse profile = userService.getMyProfile(user.getIdUser());
+    public ResponseEntity<UserProfileResponse> getMyProfile(@AuthenticationPrincipal CustomUserDetails userDetails) {
+        UserProfileResponse profile = userService.getMyProfile(userDetails.getUserId());
         return ResponseEntity.ok(profile);
     }
 
@@ -36,43 +36,31 @@ public class UserController {
     @Operation(summary = "Mettre à jour mon profil (partiel)")
     public ResponseEntity<UserProfileResponse> updateMyProfile(
             @RequestBody @Valid UpdateProfileRequest request,
-            @AuthenticationPrincipal User user) {
-        UserProfileResponse updatedProfile = userService.updateMyProfile(user.getIdUser(), request);
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        UserProfileResponse updatedProfile = userService.updateMyProfile(userDetails.getUserId(), request);
         return ResponseEntity.ok(updatedProfile);
     }
 
     @GetMapping("/users/{idUser}")
     @Operation(summary = "Récupérer le profil d'un utilisateur (admin/super_admin uniquement)")
     public ResponseEntity<UserProfileResponse> getUserById(
-            @PathVariable Long idUser,
-            @AuthenticationPrincipal User requester) {
-        UserProfileResponse profile = userService.getUserById(idUser, requester);
+            @PathVariable("idUser") Long idUser,
+            @AuthenticationPrincipal CustomUserDetails requesterDetails) {
+        UserProfileResponse profile = userService.getUserById(idUser, requesterDetails.getUserId());
         return ResponseEntity.ok(profile);
-    }
-
-    @GetMapping("/users/search")
-    @Operation(summary = "Rechercher des utilisateurs (admin/super_admin)")
-    public ResponseEntity<UserSearchResponse> searchUsers(
-            @RequestParam String q,
-            @RequestParam(required = false) String role,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size,
-            @AuthenticationPrincipal User requester) {
-        UserSearchResponse response = userService.searchUsers(q, role, page, size, requester);
-        return ResponseEntity.ok(response);
     }
 
     @PatchMapping("/users/{idUser}/status")
     @Operation(summary = "Activer/Désactiver un utilisateur (admin/super_admin)")
     public ResponseEntity<Map<String, Object>> toggleUserStatus(
-            @PathVariable Long idUser,
+            @PathVariable("idUser") Long idUser,
             @RequestBody @Valid ToggleStatusRequest request,
-            @AuthenticationPrincipal User requester) {
-        Map<String, Object> result = userService.toggleUserStatus(idUser, request.isActive(), requester);
+            @AuthenticationPrincipal CustomUserDetails requesterDetails) {
+        Map<String, Object> result = userService.toggleUserStatus(idUser, request.isActive(), requesterDetails.getUserId());
         return ResponseEntity.ok(result);
     }
 
-    // Gestion des exceptions avec les classes internes de UserService
+    // Gestion des exceptions
     @ExceptionHandler(UserService.UserNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleUserNotFound(UserService.UserNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)

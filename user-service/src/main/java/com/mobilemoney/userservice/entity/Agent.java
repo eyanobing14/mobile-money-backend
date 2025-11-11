@@ -1,12 +1,14 @@
 package com.mobilemoney.userservice.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 import java.math.BigDecimal;
 
 @Entity
 @Table(name = "agents")
-@Data
+@Getter
+@Setter
 public class Agent {
     @Id
     @Column(name = "id_agent")
@@ -28,4 +30,16 @@ public class Agent {
 
     @Column(length = 20)
     private String status = "active";
+
+    // 🆕 toString() MANUEL pour éviter la récursion
+    @Override
+    public String toString() {
+        return "Agent{" +
+                "idAgent=" + idAgent +
+                ", codeAgent='" + codeAgent + '\'' +
+                ", location='" + location + '\'' +
+                ", totalCommissionEarned=" + totalCommissionEarned +
+                ", status='" + status + '\'' +
+                '}';
+    }
 }
