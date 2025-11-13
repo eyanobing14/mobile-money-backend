@@ -1,9 +1,10 @@
 package com.mobilemoney.userservice.service;
 
 import com.mobilemoney.userservice.dto.*;
-import com.mobilemoney.userservice.entity.User;
-import com.mobilemoney.userservice.repository.UserRepository;
+import com.mobilemoney.userservice.entity.*;
+import com.mobilemoney.userservice.repository.*;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,13 +13,18 @@ import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
+@Slf4j
 @Service
 @Transactional
 @RequiredArgsConstructor
 public class UserService {
 
     private final UserRepository userRepository;
+    private final ClientRepository clientRepository;
+    private final AgentRepository agentRepository;
+    private final MarchandRepository marchandRepository;
 
     // Exceptions internes au service
     public static class UserNotFoundException extends RuntimeException {
@@ -33,6 +39,79 @@ public class UserService {
         public AccessDeniedException(String message) { super(message); }
     }
 
+    // NOUVELLE LOGIQUE : Recherche par code métier
+    @Transactional(readOnly = true)
+    public UserProfileResponse getClientByCode(String codeClient) {
+        log.info("🔍 DEBUT Recherche client par code: {}", codeClient);
+
+        try {
+            // 1. Chercher le Client par son code
+            log.info("🔍 Étape 1: Recherche dans ClientRepository...");
+            Optional<Client> clientOpt = clientRepository.findByCodeClient(codeClient);
+
+            if (clientOpt.isEmpty()) {
+                log.error("❌ Client non trouvé avec le code: {}", codeClient);
+                throw new UserNotFoundException("Client non trouvé avec le code: " + codeClient);
+            }
+
+            Client client = clientOpt.get();
+            log.info("✅ Client trouvé: ID={}, Code={}", client.getIdClient(), codeClient);
+
+            // 2. Chercher le User correspondant via l'ID partagé
+            log.info("🔍 Étape 2: Recherche User avec ID: {}", client.getIdClient());
+            Optional<User> userOpt = userRepository.findByIdWithClient(client.getIdClient());
+
+            if (userOpt.isEmpty()) {
+                log.error("❌ User non trouvé pour le client ID: {}", client.getIdClient());
+                throw new UserNotFoundException("Utilisateur non trouvé pour le client: " + codeClient);
+            }
+
+            User user = userOpt.get();
+            log.info("✅ User trouvé: ID={}, Username={}, Role={}",
+                    user.getIdUser(), user.getUsername(), user.getRole());
+
+            // 3. Mapping vers la réponse
+            log.info("🔍 Étape 3: Mapping vers UserProfileResponse...");
+            UserProfileResponse response = mapToUserProfileResponse(user);
+            log.info("✅ RECHERCHE RÉUSSIE pour client: {}", codeClient);
+
+            return response;
+
+        } catch (Exception e) {
+            log.error("❌ ERREUR CRITIQUE dans getClientByCode: {}", e.getMessage(), e);
+            throw e;
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public UserProfileResponse getAgentByCode(String codeAgent) {
+        log.info("🔍 Recherche agent par code: {}", codeAgent);
+
+        Agent agent = agentRepository.findByCodeAgent(codeAgent)
+                .orElseThrow(() -> new UserNotFoundException("Agent non trouvé avec le code: " + codeAgent));
+
+        User user = userRepository.findById(agent.getIdAgent())
+                .orElseThrow(() -> new UserNotFoundException("Utilisateur non trouvé pour l'agent: " + codeAgent));
+
+        log.info("✅ Agent trouvé: {} -> User ID: {}", codeAgent, user.getIdUser());
+        return mapToUserProfileResponse(user);
+    }
+
+    @Transactional(readOnly = true)
+    public UserProfileResponse getMarchandByCode(String codeMarchand) {
+        log.info("🔍 Recherche marchand par code: {}", codeMarchand);
+
+        Marchand marchand = marchandRepository.findByCodeMarchand(codeMarchand)
+                .orElseThrow(() -> new UserNotFoundException("Marchand non trouvé avec le code: " + codeMarchand));
+
+        User user = userRepository.findById(marchand.getIdMarchand())
+                .orElseThrow(() -> new UserNotFoundException("Utilisateur non trouvé pour le marchand: " + codeMarchand));
+
+        log.info("✅ Marchand trouvé: {} -> User ID: {}", codeMarchand, user.getIdUser());
+        return mapToUserProfileResponse(user);
+    }
+
+    // MÉTHODES EXISTANTES (inchangées)
     @Transactional(readOnly = true)
     public UserProfileResponse getMyProfile(Long userId) {
         User user = findUserByIdWithRoleData(userId);
@@ -71,9 +150,7 @@ public class UserService {
             user.setEmail(request.email());
         }
 
-        // Mise à jour des codes métier selon le rôle
         updateRoleSpecificCodes(user, request);
-
         user.setUpdatedAt(LocalDateTime.now());
         User savedUser = userRepository.save(user);
         return mapToUserProfileResponse(savedUser);
@@ -91,49 +168,36 @@ public class UserService {
         return Map.of(
                 "id_user", targetUser.getIdUser(),
                 "is_active", targetUser.getIsActive(),
-                "message", String.format("Utilisateur %s avec succès",
-                        isActive ? "activé" : "désactivé")
+                "message", String.format("Utilisateur %s avec succès", isActive ? "activé" : "désactivé")
         );
     }
 
+    // MÉTHODES PRIVÉES (inchangées)
     private User findUserById(Long userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new UserNotFoundException("Utilisateur non trouvé avec l'ID: " + userId));
     }
 
-    // MÉTHODE OPTIMISÉE POUR CHARGER SEULEMENT LE RÔLE NÉCESSAIRE
     private User findUserByIdWithRoleData(Long userId) {
         User user = findUserById(userId);
-
-        // CHARGEMENT SELECTIF BASÉ SUR LE RÔLE
+        // Chargement sélectif basé sur le rôle (inchangé)
         switch (user.getRole()) {
             case "client":
-                if (user.getClient() != null) {
-                    user.getClient().getCodeClient(); // Force le chargement
-                }
+                if (user.getClient() != null) user.getClient().getCodeClient();
                 break;
             case "marchand":
-                if (user.getMarchand() != null) {
-                    user.getMarchand().getCodeMarchand(); // Force le chargement
-                }
+                if (user.getMarchand() != null) user.getMarchand().getCodeMarchand();
                 break;
             case "agent":
-                if (user.getAgent() != null) {
-                    user.getAgent().getCodeAgent(); // Force le chargement
-                }
+                if (user.getAgent() != null) user.getAgent().getCodeAgent();
                 break;
             case "admin":
-                if (user.getAdmin() != null) {
-                    user.getAdmin().getRegion(); // Force le chargement
-                }
+                if (user.getAdmin() != null) user.getAdmin().getRegion();
                 break;
             case "super_admin":
-                if (user.getSuperAdmin() != null) {
-                    user.getSuperAdmin().getGlobalAccess(); // Force le chargement
-                }
+                if (user.getSuperAdmin() != null) user.getSuperAdmin().getGlobalAccess();
                 break;
         }
-
         return user;
     }
 
@@ -144,7 +208,6 @@ public class UserService {
                     user.getClient().setCodeClient(request.codeClient());
                 }
                 break;
-
             case "marchand":
                 if (user.getMarchand() != null) {
                     if (request.codeMarchand() != null && !request.codeMarchand().isBlank()) {
@@ -155,7 +218,6 @@ public class UserService {
                     }
                 }
                 break;
-
             case "agent":
                 if (user.getAgent() != null) {
                     if (request.codeAgent() != null && !request.codeAgent().isBlank()) {
@@ -169,11 +231,8 @@ public class UserService {
         }
     }
 
-    // MÉTHODE POUR HACHER LES CODES SENSIBLES
     private String hashSensitiveCode(String code) {
-        if (code == null || code.isBlank()) {
-            return null;
-        }
+        if (code == null || code.isBlank()) return null;
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(code.getBytes());
@@ -193,25 +252,19 @@ public class UserService {
                 user.getIsActive(),
                 user.getCreatedAt(),
                 user.getLastLogin(),
-                // CODES HACHÉS
-                user.getClient() != null ?
-                        new ClientInfo(hashSensitiveCode(user.getClient().getCodeClient())) : null,
-                user.getMarchand() != null ?
-                        new MarchandInfo(
-                                hashSensitiveCode(user.getMarchand().getCodeMarchand()),
-                                user.getMarchand().getBusinessName() // Business name non haché
-                        ) : null,
-                user.getAgent() != null ?
-                        new AgentInfo(
-                                hashSensitiveCode(user.getAgent().getCodeAgent()),
-                                user.getAgent().getLocation(),
-                                user.getAgent().getTotalCommissionEarned(),
-                                user.getAgent().getStatus()
-                        ) : null,
-                user.getAdmin() != null ?
-                        new AdminInfo(user.getAdmin().getRegion(), user.getAdmin().getZone()) : null,
-                user.getSuperAdmin() != null ?
-                        new SuperAdminInfo(user.getSuperAdmin().getGlobalAccess()) : null
+                user.getClient() != null ? new ClientInfo(hashSensitiveCode(user.getClient().getCodeClient())) : null,
+                user.getMarchand() != null ? new MarchandInfo(
+                        hashSensitiveCode(user.getMarchand().getCodeMarchand()),
+                        user.getMarchand().getBusinessName()
+                ) : null,
+                user.getAgent() != null ? new AgentInfo(
+                        hashSensitiveCode(user.getAgent().getCodeAgent()),
+                        user.getAgent().getLocation(),
+                        user.getAgent().getTotalCommissionEarned(),
+                        user.getAgent().getStatus()
+                ) : null,
+                user.getAdmin() != null ? new AdminInfo(user.getAdmin().getRegion(), user.getAdmin().getZone()) : null,
+                user.getSuperAdmin() != null ? new SuperAdminInfo(user.getSuperAdmin().getGlobalAccess()) : null
         );
     }
 
@@ -223,7 +276,6 @@ public class UserService {
 
     private void validateStatusChangePermission(Long targetUserId, User requester) {
         validateAdminAccess(requester);
-
         User targetUser = findUserById(targetUserId);
 
         if (requester.getRole().equals("super_admin") && targetUser.getRole().equals("super_admin")) {

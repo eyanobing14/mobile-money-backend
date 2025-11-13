@@ -25,6 +25,135 @@ public class AuthService {
     private static final int MAX_FAILED_ATTEMPTS = 5;
     private static final int LOCK_TIME_DURATION = 1; // 30 minutes
 
+    public User registerClientMarchand(RegisterRequest req) {
+        // Validation basique des rôles autorisés
+        if (!"client".equals(req.role()) && !"marchand".equals(req.role())) {
+            throw new RuntimeException("Rôle non autorisé pour l'auto-inscription");
+        }
+        return register(req);
+    }
+
+    public User registerAgent(RegisterRequest req, String authHeader) {
+        validateAdminAccess(authHeader);
+
+        if (!"agent".equals(req.role())) {
+            throw new RuntimeException("Cette route est réservée à la création d'agents");
+        }
+
+        return registerAgentInternal(req);
+    }
+
+    private User registerAgentInternal(RegisterRequest req) {
+        // Validation des champs de base...
+
+        // 🆕 VALIDATION SPÉCIFIQUE POUR AGENT
+        if (req.pin() == null || req.pin().isBlank()) {
+            throw new RuntimeException("PIN requis pour les agents");
+        }
+        if (!PIN_PATTERN.matcher(req.pin()).matches()) {
+            throw new RuntimeException("PIN doit contenir 4 à 6 chiffres");
+        }
+
+        // Construction...
+        var user = User.builder()
+                .phone(req.phone())
+                .username(req.username())
+                .email(req.email())
+                .role(req.role())
+                .pinHash(passwordEncoder.encode(req.pin()))
+                .passwordHash(null) // Agent n'a pas de password
+                .isActive(true)
+                // ...
+                .build();
+
+        return userRepo.save(user);
+    }
+
+    public User registerAdmin(RegisterRequest req, String authHeader) {
+        validateSuperAdminAccess(authHeader);
+
+        if (!"admin".equals(req.role())) {
+            throw new RuntimeException("Cette route est réservée à la création d'admins");
+        }
+
+        // 🆕 UTILISER registerAdmin() AU LIEU DE register()
+        return registerAdminInternal(req);
+    }
+
+    // 🆕 MÉTHODE INTERNE POUR ADMIN SANS VALIDATION DE RÔLE
+    private User registerAdminInternal(RegisterRequest req) {
+        // Validation des champs de base
+        if (!PHONE_PATTERN.matcher(req.phone()).matches()) {
+            throw new RuntimeException("Format de téléphone invalide");
+        }
+
+        // Vérification unicité
+        if (userRepo.existsByPhone(req.phone())) {
+            throw new RuntimeException("Numéro de téléphone déjà utilisé");
+        }
+        if (userRepo.existsByUsername(req.username())) {
+            throw new RuntimeException("Nom d'utilisateur déjà pris");
+        }
+        if (req.email() != null && userRepo.existsByEmail(req.email())) {
+            throw new RuntimeException("Email déjà utilisé");
+        }
+
+        // 🆕 VALIDATION SPÉCIFIQUE POUR ADMIN
+        if (req.password() == null || req.password().isBlank()) {
+            throw new RuntimeException("Mot de passe requis pour les administrateurs");
+        }
+        if (req.password().length() < 8) {
+            throw new RuntimeException("Le mot de passe doit contenir au moins 8 caractères");
+        }
+
+        // Construction de l'utilisateur
+        var user = User.builder()
+                .phone(req.phone())
+                .username(req.username())
+                .email(req.email())
+                .role(req.role())
+                .pinHash(null) // Admin n'a pas de PIN
+                .passwordHash(passwordEncoder.encode(req.password()))
+                .isActive(true)
+                .createdAt(LocalDateTime.now())
+                .failedLoginAttempts(0)
+                .accountLockedUntil(null)
+                .build();
+
+        return userRepo.save(user);
+    }
+
+    private void validateAdminAccess(String authHeader) {
+        String token = extractTokenFromHeader(authHeader);
+        if (!jwtService.validateToken(token)) {
+            throw new RuntimeException("Token invalide");
+        }
+
+        String role = jwtService.getRoleFromToken(token);
+        if (!"admin".equals(role) && !"super_admin".equals(role)) {
+            throw new RuntimeException("Accès réservé aux administrateurs");
+        }
+    }
+
+    private void validateSuperAdminAccess(String authHeader) {
+        String token = extractTokenFromHeader(authHeader);
+        if (!jwtService.validateToken(token)) {
+            throw new RuntimeException("Token invalide");
+        }
+
+        String role = jwtService.getRoleFromToken(token);
+        if (!"super_admin".equals(role)) {
+            throw new RuntimeException("Accès réservé aux super administrateurs");
+        }
+    }
+
+    private String extractTokenFromHeader(String authHeader) {
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            return authHeader.substring(7);
+        }
+        throw new RuntimeException("Token manquant ou invalide");
+    }
+
     @Transactional
     public User register(RegisterRequest req) {
         // Validation des champs

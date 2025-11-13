@@ -1,5 +1,6 @@
 package com.mobilemoney.userservice.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -16,6 +17,7 @@ public class Marchand {
     @OneToOne
     @MapsId
     @JoinColumn(name = "id_marchand")
+    @JsonIgnore  // 🆕 AJOUTER
     private User user;
 
     @Column(name = "code_marchand", unique = true, nullable = false, length = 10)

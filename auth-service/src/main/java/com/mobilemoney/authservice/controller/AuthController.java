@@ -28,12 +28,40 @@ public class AuthController {
     private final PasswordResetService passwordResetService;
     private final UserRepo userRepo;
 
-    @PostMapping("/register")
-    @Operation(summary = "Créer un compte", description = "Crée un utilisateur dans la table users")
-    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest req) {
-        var user = authService.register(req);
+    @PostMapping("/register/client-marchand")
+    @Operation(summary = "Créer un compte client ou marchand", description = "Auto-inscription pour clients et marchands")
+    public ResponseEntity<?> registerClientMarchand(@Valid @RequestBody RegisterRequest req) {
+        // Valider que le rôle est soit client soit marchand
+        if (!"client".equals(req.role()) && !"marchand".equals(req.role())) {
+            throw new RuntimeException("Cette route est réservée aux clients et marchands");
+        }
+        var user = authService.registerClientMarchand(req);
         return ResponseEntity.status(201)
                 .body(Map.of("id_user", user.getIdUser(), "message", "Compte créé avec succès"));
+    }
+
+    @PostMapping("/register/agent")
+    @Operation(summary = "Créer un compte agent", description = "Création d'un agent par un admin")
+    public ResponseEntity<?> registerAgent(@Valid @RequestBody RegisterRequest req,
+                                           @RequestHeader("Authorization") String authHeader) {
+        if (!"agent".equals(req.role())) {
+            throw new RuntimeException("Cette route est réservée aux agents");
+        }
+        var user = authService.registerAgent(req, authHeader);
+        return ResponseEntity.status(201)
+                .body(Map.of("id_user", user.getIdUser(), "message", "Agent créé avec succès"));
+    }
+
+    @PostMapping("/register/admin")
+    @Operation(summary = "Créer un compte admin", description = "Création d'un admin par un super_admin")
+    public ResponseEntity<?> registerAdmin(@Valid @RequestBody RegisterRequest req,
+                                           @RequestHeader("Authorization") String authHeader) {
+        if (!"admin".equals(req.role())) {
+            throw new RuntimeException("Cette route est réservée aux admins");
+        }
+        var user = authService.registerAdmin(req, authHeader);
+        return ResponseEntity.status(201)
+                .body(Map.of("id_user", user.getIdUser(), "message", "Admin créé avec succès"));
     }
 
     @PostMapping("/login")
@@ -57,14 +85,14 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/logout-all")
-    @Operation(summary = "Déconnexion de tous les appareils", description = "Révoque tous les refresh tokens de l'utilisateur")
-    public ResponseEntity<Void> logoutAll(@RequestHeader("Authorization") String authHeader) {
-        String accessToken = extractTokenFromHeader(authHeader);
-        String userId = jwtService.getUserIdFromToken(accessToken);
-        authService.logoutAllDevices(Long.valueOf(userId));
-        return ResponseEntity.noContent().build();
-    }
+//    @PostMapping("/logout-all")
+//    @Operation(summary = "Déconnexion de tous les appareils", description = "Révoque tous les refresh tokens de l'utilisateur")
+//    public ResponseEntity<Void> logoutAll(@RequestHeader("Authorization") String authHeader) {
+//        String accessToken = extractTokenFromHeader(authHeader);
+//        String userId = jwtService.getUserIdFromToken(accessToken);
+//        authService.logoutAllDevices(Long.valueOf(userId));
+//        return ResponseEntity.noContent().build();
+//    }
 
     private String extractTokenFromHeader(String authHeader) {
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
@@ -114,20 +142,15 @@ public class AuthController {
 
         return ResponseEntity.ok(response);
     }
-    // AJOUTER cette méthode dans AuthController.java
-
-// Dans AuthController.java - MODIFIER UNIQUEMENT cette méthode
 
     @PostMapping("/validate-token")
     @Operation(summary = "Valider un token JWT (pour communication inter-services)")
     public ResponseEntity<TokenValidationResponse> validateToken(@RequestBody TokenValidationRequest request) {
-        // UTILISER LA VALIDATION DÉTAILLÉE
         JwtService.TokenValidationResult result = jwtService.validateTokenDetailed(request.token());
 
         if (result.isValid()) {
             Claims claims = result.getClaims();
 
-            // Vérifier que l'utilisateur existe et est actif
             User user = userRepo.findById(Long.valueOf(claims.getSubject()))
                     .orElseThrow(() -> new RuntimeException("Utilisateur non trouvé"));
 
@@ -138,7 +161,6 @@ public class AuthController {
                 ));
             }
 
-            // Token valide
             return ResponseEntity.ok(new TokenValidationResponse(
                     true,
                     user.getIdUser(),
@@ -146,15 +168,14 @@ public class AuthController {
                     user.getUsername(),
                     user.getEmail(),
                     user.getIsActive(),
-                    result.getMessage(),  // Message spécifique
+                    result.getMessage(),
                     LocalDateTime.now()
             ));
 
         } else {
-            // Token invalide avec message spécifique
             return ResponseEntity.ok(new TokenValidationResponse(
                     false, null, null, null, null, null,
-                    result.getMessage(),  // Message spécifique (signature invalide, expiré, etc.)
+                    result.getMessage(),
                     LocalDateTime.now()
             ));
         }

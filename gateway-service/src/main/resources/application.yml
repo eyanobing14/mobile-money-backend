@@ -12,105 +12,43 @@ spring:
           lower-case-service-id: true
 
       routes:
-        # Routes pour AUTH SERVICE - CORRIGÉES
-        - id: auth-service-api-v1
+        # =============================================
+        # ROUTES POUR WALLET SERVICE - CORRIGÉES
+        # =============================================
+        # Route pour Wallet Service - CORRIGÉE POUR SWAGGER
+        - id: wallet-service-api
+          uri: lb://wallet-service
+          predicates:
+            - Path=/wallets/api/v1/**, /wallets/v3/api-docs/**, /wallets/swagger-ui/**
+          filters:
+            - StripPrefix=1  # Enlève le préfixe /wallets
+
+        # Route pour l'UI Swagger de Wallet Service
+        - id: wallet-service-swagger
+          uri: lb://wallet-service
+          predicates:
+            - Path=/wallets/swagger-ui/**, /wallets/webjars/**, /wallets/swagger-resources/**
+          filters:
+            - StripPrefix=1
+        # =============================================
+        # ROUTES POUR AUTH SERVICE - CORRIGÉES
+        # =============================================
+        - id: auth-service-all
           uri: lb://auth-service
           predicates:
-            - Path=/auth/api/auth/v1/**
+            - Path=/auth/**
           filters:
-            - RewritePath=/auth/api/auth/v1/(?<segment>.*), /api/auth/v1/$\{segment}
+            - StripPrefix=1  # Enlève le préfixe /auth
 
-        - id: auth-service-api
-          uri: lb://auth-service
-          predicates:
-            - Path=/auth/api/**
-          filters:
-            - RewritePath=/auth/api/(?<segment>.*), /api/$\{segment}
-
-        - id: auth-service-actuator
-          uri: lb://auth-service
-          predicates:
-            - Path=/auth/actuator/**
-          filters:
-            - RewritePath=/auth/actuator/(?<segment>.*), /actuator/$\{segment}
-
-        - id: auth-service-swagger
-          uri: lb://auth-service
-          predicates:
-            - Path=/auth/swagger-ui/**
-          filters:
-            - RewritePath=/auth/swagger-ui/(?<segment>.*), /swagger-ui/$\{segment}
-
-        - id: auth-service-api-docs
-          uri: lb://auth-service
-          predicates:
-            - Path=/auth/v3/api-docs/**
-          filters:
-            - RewritePath=/auth/v3/api-docs/(?<segment>.*), /v3/api-docs/$\{segment}
-
-        - id: auth-service-webjars
-          uri: lb://auth-service
-          predicates:
-            - Path=/auth/webjars/**
-          filters:
-            - RewritePath=/auth/webjars/(?<segment>.*), /webjars/$\{segment}
-
-        - id: auth-service-resources
-          uri: lb://auth-service
-          predicates:
-            - Path=/auth/swagger-resources/**
-          filters:
-            - RewritePath=/auth/swagger-resources/(?<segment>.*), /swagger-resources/$\{segment}
-
-        # Routes pour USER SERVICE
-        - id: user-service-api-v1
+        # =============================================
+        # ROUTES POUR USER SERVICE - CORRIGÉES
+        # =============================================
+        - id: user-service-all
           uri: lb://user-service
           predicates:
-            - Path=/users/api/v1/**
+            - Path=/users/**
           filters:
-            - RewritePath=/users/api/v1/(?<segment>.*), /api/v1/$\{segment}
-
-        - id: user-service-api
-          uri: lb://user-service
-          predicates:
-            - Path=/users/api/**
-          filters:
-            - RewritePath=/users/api/(?<segment>.*), /api/$\{segment}
-
-        - id: user-service-actuator
-          uri: lb://user-service
-          predicates:
-            - Path=/users/actuator/**
-          filters:
-            - RewritePath=/users/actuator/(?<segment>.*), /actuator/$\{segment}
-
-        - id: user-service-swagger
-          uri: lb://user-service
-          predicates:
-            - Path=/users/swagger-ui/**
-          filters:
-            - RewritePath=/users/swagger-ui/(?<segment>.*), /swagger-ui/$\{segment}
-
-        - id: user-service-api-docs
-          uri: lb://user-service
-          predicates:
-            - Path=/users/v3/api-docs/**
-          filters:
-            - RewritePath=/users/v3/api-docs/(?<segment>.*), /v3/api-docs/$\{segment}
-
-        - id: user-service-webjars
-          uri: lb://user-service
-          predicates:
-            - Path=/users/webjars/**
-          filters:
-            - RewritePath=/users/webjars/(?<segment>.*), /webjars/$\{segment}
-
-        - id: user-service-resources
-          uri: lb://user-service
-          predicates:
-            - Path=/users/swagger-resources/**
-          filters:
-            - RewritePath=/users/swagger-resources/(?<segment>.*), /swagger-resources/$\{segment}
+            - StripPrefix=1  # Enlève le préfixe /users
 
 # Eureka
 eureka:
@@ -120,4 +58,5 @@ eureka:
 
 logging:
   level:
-    org.springframework.cloud.gateway: TRACE
+    org.springframework.cloud.gateway: DEBUG
+    reactor.netty: DEBUG

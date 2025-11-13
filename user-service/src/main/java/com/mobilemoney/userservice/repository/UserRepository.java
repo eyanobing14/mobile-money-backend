@@ -21,22 +21,20 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByUsernameAndIdUserNot(String username, Long idUser);
     boolean existsByEmailAndIdUserNot(String email, Long idUser);
 
+    @Query("SELECT u FROM User u LEFT JOIN FETCH u.client WHERE u.idUser = :userId")
+    Optional<User> findByIdWithClient(@Param("userId") Long userId);
+
+    // Recherche avec LIKE pour la recherche globale
     @Query("SELECT u FROM User u WHERE " +
             "LOWER(u.phone) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
             "LOWER(u.username) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
-            "LOWER(u.email) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
-            "EXISTS (SELECT c FROM Client c WHERE c.user = u AND LOWER(c.codeClient) LIKE LOWER(CONCAT('%', :query, '%'))) OR " +
-            "EXISTS (SELECT m FROM Marchand m WHERE m.user = u AND LOWER(m.codeMarchand) LIKE LOWER(CONCAT('%', :query, '%'))) OR " +
-            "EXISTS (SELECT a FROM Agent a WHERE a.user = u AND LOWER(a.codeAgent) LIKE LOWER(CONCAT('%', :query, '%')))")
+            "LOWER(u.email) LIKE LOWER(CONCAT('%', :query, '%'))")
     Page<User> searchUsers(@Param("query") String query, Pageable pageable);
 
     @Query("SELECT u FROM User u WHERE " +
             "(:role IS NULL OR u.role = :role) AND " +
             "(LOWER(u.phone) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
             "LOWER(u.username) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
-            "LOWER(u.email) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
-            "EXISTS (SELECT c FROM Client c WHERE c.user = u AND LOWER(c.codeClient) LIKE LOWER(CONCAT('%', :query, '%'))) OR " +
-            "EXISTS (SELECT m FROM Marchand m WHERE m.user = u AND LOWER(m.codeMarchand) LIKE LOWER(CONCAT('%', :query, '%'))) OR " +
-            "EXISTS (SELECT a FROM Agent a WHERE a.user = u AND LOWER(a.codeAgent) LIKE LOWER(CONCAT('%', :query, '%'))))")
+            "LOWER(u.email) LIKE LOWER(CONCAT('%', :query, '%')))")
     Page<User> searchUsersByRole(@Param("query") String query, @Param("role") String role, Pageable pageable);
 }

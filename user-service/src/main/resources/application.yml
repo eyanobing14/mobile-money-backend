@@ -67,11 +67,16 @@ logging:
     org.springframework.web.servlet.handler: ERROR
     org.springframework.web.servlet.mvc.method: ERROR
     org.springframework.security: INFO
-    com.mobilemoney.userservice: INFO
-    org.hibernate: WARN
+    com.mobilemoney.userservice: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    org.hibernate.orm.jdbc.bind: TRACE
     org.apache.catalina: ERROR
     # Garder seulement les logs importants en DEBUG
     com.mobilemoney.userservice.config.JwtAuthenticationFilter: DEBUG
     com.mobilemoney.userservice.aspect.MonitoringAspect: DEBUG
     org.springframework.web.filter: ERROR
     org.springframework.cloud.openfeign: DEBUG
+    com.mobilemoney.userservice.client.AuthServiceClient: DEBUG
+    com.mobilemoney.userservice.controller.UserController: DEBUG
+    feign: DEBUG

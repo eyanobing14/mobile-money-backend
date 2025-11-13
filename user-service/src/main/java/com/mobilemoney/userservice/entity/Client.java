@@ -1,5 +1,6 @@
 package com.mobilemoney.userservice.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -13,15 +14,15 @@ public class Client {
     @Column(name = "id_client")
     private Long idClient;
 
-    @OneToOne
+    @OneToOne(fetch = FetchType.LAZY)
     @MapsId
     @JoinColumn(name = "id_client")
+    @JsonIgnore  // 🆕 IMPORTANT : Évite la récursion JSON
     private User user;
 
     @Column(name = "code_client", unique = true, nullable = false, length = 10)
     private String codeClient;
 
-    // 🆕 toString() MANUEL pour éviter la récursion
     @Override
     public String toString() {
         return "Client{" +

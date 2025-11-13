@@ -24,17 +24,12 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(
-                                "/actuator/**",
-                                "/v3/api-docs/**",
-                                "/swagger-ui/**",
-                                "/swagger-ui.html",
-                                "/webjars/**",
-                                "/swagger-resources/**"
-                        ).permitAll()
-                        .requestMatchers("/api/v1/me").authenticated()
-                        .requestMatchers("/api/v1/users/*").hasAnyRole("ADMIN", "SUPER_ADMIN")
-                        .requestMatchers("/api/v1/users/*/status").hasAnyRole("ADMIN", "SUPER_ADMIN")
+                        // Autoriser les endpoints de recherche par code sans authentification
+                        .requestMatchers("/api/v1/clients/code/**").permitAll()
+                        .requestMatchers("/api/v1/agents/code/**").permitAll()
+                        .requestMatchers("/api/v1/marchands/code/**").permitAll()
+                        .requestMatchers("/api/v1/health").permitAll()
+                        // Tous les autres endpoints nécessitent une authentification
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

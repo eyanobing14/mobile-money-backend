@@ -1,5 +1,6 @@
 package com.mobilemoney.userservice.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -16,6 +17,7 @@ public class SuperAdmin {
     @OneToOne
     @MapsId
     @JoinColumn(name = "id_super_admin")
+    @JsonIgnore  // 🆕 AJOUTER
     private User user;
 
     @Column(name = "global_access")

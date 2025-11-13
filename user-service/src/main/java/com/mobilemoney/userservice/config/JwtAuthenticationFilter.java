@@ -39,40 +39,62 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String authHeader = request.getHeader("Authorization");
         String requestURI = request.getRequestURI();
 
-        // LOGS RÉDUITS - seulement pour le debug
-        if (requestURI.contains("/api/v1/") && !requestURI.contains("/actuator/")) {
-            log.debug("🔐 Accès à: {}", requestURI);
-        }
+        log.info("🔐 DEBUT FILTRE JWT pour: {}", requestURI);
 
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            log.warn("⚠️ Pas de token Bearer pour: {}", requestURI);
             filterChain.doFilter(request, response);
             return;
         }
 
         String token = authHeader.substring(7);
+        log.debug("🔐 Token reçu ({} caractères)", token.length());
 
         try {
-            // VALIDATION SIMPLIFIÉE SANS LOGS BRUYANTS
+            // VALIDATION LOCALE
+            log.info("🔐 Validation locale du token...");
             if (!jwtUtil.validateTokenLocally(token)) {
-                log.error("🚨 Token invalide pour: {}", requestURI);
+                log.error("🚨 Token invalide localement pour: {}", requestURI);
                 sendErrorResponse(response, "Token invalide");
                 return;
             }
 
+            // APPEL AUTH SERVICE
+            log.info("🔐 Appel à Auth Service pour validation...");
             ResponseEntity<TokenValidationResponse> validationResponse = authServiceClient.validateToken(
                     new TokenValidationRequest(token)
             );
 
-            TokenValidationResponse validation = validationResponse.getBody();
+            // ANALYSE RÉPONSE
+            log.info("🔐 Réponse Auth Service - Status: {}", validationResponse.getStatusCode());
 
-            if (validation == null || !validation.valid() || !Boolean.TRUE.equals(validation.isActive())) {
-                log.warn("⚠️ Token rejeté pour: {} - {}", requestURI,
-                        validation != null ? validation.message() : "null");
-                sendErrorResponse(response, "Token rejeté");
+            TokenValidationResponse validation = validationResponse.getBody();
+            log.info("🔐 Body Auth Service - Valid: {}, Role: {}, UserId: {}",
+                    validation != null ? validation.valid() : "null",
+                    validation != null ? validation.role() : "null",
+                    validation != null ? validation.userId() : "null");
+
+            if (validation == null) {
+                log.error("🚨 Réponse Auth Service - Body NULL");
+                sendErrorResponse(response, "Erreur de validation du token");
                 return;
             }
 
-            // 🆕 UTILISATION DE CustomUserDetails
+            if (!validation.valid()) {
+                log.error("🚨 Token invalide selon Auth Service: {}", validation.message());
+                sendErrorResponse(response, "Token invalide: " + validation.message());
+                return;
+            }
+
+            if (!Boolean.TRUE.equals(validation.isActive())) {
+                log.error("🚨 Compte inactif selon Auth Service");
+                sendErrorResponse(response, "Compte désactivé");
+                return;
+            }
+
+            // SUCCÈS - CRÉATION AUTHENTICATION
+            log.info("✅ Token validé - User: {}, Role: {}", validation.username(), validation.role());
+
             String roleAuthority = "ROLE_" + validation.role().toUpperCase();
 
             CustomUserDetails userDetails = new CustomUserDetails(
@@ -84,25 +106,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(
-                            userDetails, // 🆕 CustomUserDetails au lieu de User
+                            userDetails,
                             null,
                             Collections.singletonList(new SimpleGrantedAuthority(roleAuthority))
                     );
 
             SecurityContextHolder.getContext().setAuthentication(authentication);
-
-            // LOG SUCCÈS SEULEMENT POUR LES ENDPOINTS IMPORTANTS
-            if (requestURI.contains("/api/v1/users/") || requestURI.contains("/api/v1/me")) {
-                log.info("✅ Accès autorisé: {} - {}", validation.username(), roleAuthority);
-            }
+            log.info("✅ Authentication établie pour: {}", validation.username());
 
         } catch (FeignException e) {
-            log.error("🚨 Auth Service indisponible: {}", e.getMessage());
+            log.error("🚨 ERREUR Feign vers Auth Service: Status: {}, Message: {}", e.status(), e.getMessage());
+            log.error("🚨 Content: {}", e.contentUTF8());
             handleDegradedMode(token, response, filterChain);
             return;
         } catch (Exception e) {
-            log.error("🚨 Erreur authentification: {}", e.getMessage());
-            sendErrorResponse(response, "Erreur d'authentification");
+            log.error("🚨 ERREUR CRITIQUE dans JwtAuthenticationFilter: {}", e.getMessage(), e);
+            sendErrorResponse(response, "Erreur d'authentification: " + e.getMessage());
             return;
         }
 
