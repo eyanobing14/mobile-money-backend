@@ -14,11 +14,6 @@ public class Admin {
     @Column(name = "id_admin")
     private Long idAdmin;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @MapsId
-    @JoinColumn(name = "id_admin")
-    @JsonIgnore  // 🆕 AJOUTER
-    private User user;
 
     @Column(length = 50)
     private String region;

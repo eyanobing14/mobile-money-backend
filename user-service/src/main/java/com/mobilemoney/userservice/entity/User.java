@@ -1,3 +1,4 @@
+// User.java
 package com.mobilemoney.userservice.entity;
 
 import jakarta.persistence.*;
@@ -9,7 +10,6 @@ import java.time.LocalDateTime;
 @Table(name = "users")
 @Getter
 @Setter
-
 public class User {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -28,62 +28,17 @@ public class User {
     @Column(nullable = false, length = 20)
     private String role;
 
-    @Column(name = "password_hash", length = 300)
-    private String passwordHash;
-
-    @Column(name = "pin_hash", length = 300)
-    private String pinHash;
-
-    @Column(name = "created_at")
-    private LocalDateTime createdAt;
-
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
-
     @Column(name = "is_active")
     private Boolean isActive = true;
 
-    @Column(name = "last_login")
-    private LocalDateTime lastLogin;
+    @Column(name = "created_at")
+    private LocalDateTime createdAt = LocalDateTime.now();
 
-    @Column(name = "failed_login_attempts")
-    private Integer failedLoginAttempts = 0;
-
-    @Column(name = "account_locked_until")
-    private LocalDateTime accountLockedUntil;
-
-    // Relations LAZY
-    @OneToOne(mappedBy = "user", fetch = FetchType.LAZY, cascade = CascadeType.ALL)
-    private Client client;
-
-    @OneToOne(mappedBy = "user", fetch = FetchType.LAZY, cascade = CascadeType.ALL)
-    private Marchand marchand;
-
-    @OneToOne(mappedBy = "user", fetch = FetchType.LAZY, cascade = CascadeType.ALL)
-    private Agent agent;
-
-    @OneToOne(mappedBy = "user", fetch = FetchType.LAZY, cascade = CascadeType.ALL)
-    private Admin admin;
-
-    @OneToOne(mappedBy = "user", fetch = FetchType.LAZY, cascade = CascadeType.ALL)
-    private SuperAdmin superAdmin;
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt = LocalDateTime.now();
 
     @PreUpdate
     public void preUpdate() {
         this.updatedAt = LocalDateTime.now();
-    }
-
-    // 🆕 toString() MANUEL pour éviter la récursion
-    @Override
-    public String toString() {
-        return "User{" +
-                "idUser=" + idUser +
-                ", phone='" + phone + '\'' +
-                ", username='" + username + '\'' +
-                ", email='" + email + '\'' +
-                ", role='" + role + '\'' +
-                ", isActive=" + isActive +
-                ", createdAt=" + createdAt +
-                '}';
     }
 }

@@ -21,8 +21,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByUsernameAndIdUserNot(String username, Long idUser);
     boolean existsByEmailAndIdUserNot(String email, Long idUser);
 
-    @Query("SELECT u FROM User u LEFT JOIN FETCH u.client WHERE u.idUser = :userId")
-    Optional<User> findByIdWithClient(@Param("userId") Long userId);
+    // 🗑️ SUPPRIMER cette méthode - elle référence 'client' qui n'existe plus
+    // @Query("SELECT u FROM User u LEFT JOIN FETCH u.client WHERE u.idUser = :userId")
+    // Optional<User> findByIdWithClient(@Param("userId") Long userId);
 
     // Recherche avec LIKE pour la recherche globale
     @Query("SELECT u FROM User u WHERE " +

@@ -1,3 +1,4 @@
+// UpdateProfileRequest.java
 package com.mobilemoney.userservice.dto;
 
 import jakarta.validation.constraints.Email;
@@ -14,7 +15,7 @@ public record UpdateProfileRequest(
         @Email(message = "Format d'email invalide")
         String email,
 
-        // CHAMPS MÉTIER OPTIONNELS
+        // Champs métier optionnels
         String codeClient,
         String codeMarchand,
         String businessName,

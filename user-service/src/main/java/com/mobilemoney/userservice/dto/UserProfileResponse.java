@@ -1,3 +1,4 @@
+// UserProfileResponse.java
 package com.mobilemoney.userservice.dto;
 
 import java.time.LocalDateTime;
@@ -10,10 +11,5 @@ public record UserProfileResponse(
         String role,
         Boolean isActive,
         LocalDateTime createdAt,
-        LocalDateTime lastLogin,
-        ClientInfo client,
-        MarchandInfo marchand,
-        AgentInfo agent,
-        AdminInfo admin,
-        SuperAdminInfo superAdmin
+        LocalDateTime updatedAt
 ) {}

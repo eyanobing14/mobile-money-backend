@@ -10,6 +10,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+// SecurityConfig.java
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity(prePostEnabled = true)
@@ -24,10 +25,8 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // Autoriser les endpoints de recherche par code sans authentification
-                        .requestMatchers("/api/v1/clients/code/**").permitAll()
-                        .requestMatchers("/api/v1/agents/code/**").permitAll()
-                        .requestMatchers("/api/v1/marchands/code/**").permitAll()
+                        // Autoriser l'endpoint de recherche par code pour services internes
+                        .requestMatchers("/api/v1/roles/**").permitAll()
                         .requestMatchers("/api/v1/health").permitAll()
                         // Tous les autres endpoints nécessitent une authentification
                         .anyRequest().authenticated()

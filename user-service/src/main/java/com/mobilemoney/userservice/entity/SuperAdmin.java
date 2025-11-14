@@ -14,11 +14,11 @@ public class SuperAdmin {
     @Column(name = "id_super_admin")
     private Long idSuperAdmin;
 
-    @OneToOne
-    @MapsId
-    @JoinColumn(name = "id_super_admin")
-    @JsonIgnore  // 🆕 AJOUTER
-    private User user;
+//    @OneToOne
+//    @MapsId
+//    @JoinColumn(name = "id_super_admin")
+//    @JsonIgnore  // 🆕 AJOUTER
+//    private User user;
 
     @Column(name = "global_access")
     private Boolean globalAccess = true;
