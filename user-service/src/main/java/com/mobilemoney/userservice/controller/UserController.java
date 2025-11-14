@@ -80,12 +80,16 @@ public class UserController {
 
     // CORRECTION : Ajouter les noms des path variables
     @GetMapping("/roles/{roleType}/code/{code}")
-    @Operation(summary = "Récupérer infos par code rôle (services internes)")
+    @Operation(summary = "Récupérer infos par code rôle (authentification requise)")
     public ResponseEntity<RoleInfoResponse> getRoleInfoByCode(
-            @PathVariable("roleType") String roleType, // ← CORRECTION ICI
-            @PathVariable("code") String code) { // ← CORRECTION ICI
-        log.info("🔍 Recherche info rôle: type={}, code={}", roleType, code);
-        return ResponseEntity.ok(userService.getRoleInfoByCode(code, roleType));
+            @PathVariable("roleType") String roleType,
+            @PathVariable("code") String code,
+            @AuthenticationPrincipal CustomUserDetails userDetails) { // ← AJOUT de l'authentification
+
+        log.info("🔍 Utilisateur {} recherche info rôle: type={}, code={}",
+                userDetails.getUsername(), roleType, code);
+
+        return ResponseEntity.ok(userService.getRoleInfoByCode(code, roleType, userDetails.getUserId()));
     }
 
     // === GESTION DES EXCEPTIONS ===

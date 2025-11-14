@@ -19,15 +19,16 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
+    // SecurityConfig.java
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // Autoriser l'endpoint de recherche par code pour services internes
-                        .requestMatchers("/api/v1/roles/**").permitAll()
+                        // Autoriser uniquement health check sans auth
                         .requestMatchers("/api/v1/health").permitAll()
+
                         // Tous les autres endpoints nécessitent une authentification
                         .anyRequest().authenticated()
                 )

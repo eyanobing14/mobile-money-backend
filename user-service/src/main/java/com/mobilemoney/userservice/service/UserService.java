@@ -123,8 +123,16 @@ public class UserService {
     }
 
     // 6. Récupération d'informations par code_role pour services externes
+    // Dans UserService.java
+
     @Transactional(readOnly = true)
-    public RoleInfoResponse getRoleInfoByCode(String code, String roleType) {
+    public RoleInfoResponse getRoleInfoByCode(String code, String roleType, Long requesterId) {
+        // Valider que le requester existe et est actif
+        User requester = findUserById(requesterId);
+        if (!requester.getIsActive()) {
+            throw new AccessDeniedException("Votre compte est désactivé");
+        }
+
         return switch (roleType.toLowerCase()) {
             case "client" -> getClientInfoByCode(code);
             case "agent" -> getAgentInfoByCode(code);
