@@ -1,4 +1,3 @@
-// [file name]: UniversalTransactionService.java - CORRIGÉ
 package com.mobilemoney.walletservice.service;
 
 import com.mobilemoney.walletservice.aspect.MonitoringAspect;
@@ -93,7 +92,7 @@ public class UniversalTransactionService {
             Transaction transaction = createTransaction(
                     senderId,
                     receiver.idUser(),
-                    "transfer",
+                    "transfert",
                     request.amount(),
                     fees,
                     agentCommission,
@@ -109,14 +108,14 @@ public class UniversalTransactionService {
             distributeCommissions(transaction, agentCommission, platformShare);
 
             transaction.setStatus("completed");
-            transactionRepository.save(transaction);
+            Transaction savedTransaction = transactionRepository.save(transaction);
 
-            log.info("✅ Transfert universel réussi: {} BIF de {} vers {}",
-                    request.amount(), senderId, receiver.idUser());
+            log.info("✅ Transfert universel réussi: {} BIF de {} vers {} - Transaction ID: {}",
+                    request.amount(), senderId, receiver.idUser(), savedTransaction.getIdTransaction());
             success = true;
 
-            return mapToTransactionResponse(transaction, getPhone(senderId), receiver.phone(),
-                    getAgentPhone(transaction.getIdAgentImplique()));
+            return mapToTransactionResponse(savedTransaction, getPhone(senderId), receiver.phone(),
+                    getAgentPhone(savedTransaction.getIdAgentImplique()));
 
         } catch (Exception e) {
             log.error("❌ Transfert universel échoué: {}", e.getMessage());
@@ -129,6 +128,9 @@ public class UniversalTransactionService {
     // DÉPÔT (CASH-IN) - Agent → Client
     @Transactional
     public TransactionResponse processDeposit(UniversalTransferRequest request, Long agentId) {
+        log.info("💰 Dépôt Cash-In initié par agent: {} - Montant: {} - Receiver: {}",
+                agentId, request.amount(), request.receiverCode());
+
         validateAgentRole(agentId);
 
         UserProfileResponse client = findUserByCode(request.receiverCode());
@@ -147,7 +149,7 @@ public class UniversalTransactionService {
         Transaction transaction = createTransaction(
                 agentId,
                 client.idUser(),
-                "deposit",
+                "cash_in", // CORRECTION: "cash_in" au lieu de "deposit"
                 request.amount(),
                 fees,
                 agentCommission,
@@ -156,20 +158,28 @@ public class UniversalTransactionService {
                 "Dépôt: " + request.description()
         );
 
+        log.info("💳 Exécution débit/credit - Agent: {} → Client: {}, Montant: {}, Net: {}, Frais: {}",
+                agentId, client.idUser(), request.amount(), netAmount, fees);
+
         // L'agent débite le montant total, le client reçoit le net
         walletService.decrementBalance(agentId, request.amount());
         walletService.incrementBalance(client.idUser(), netAmount);
 
         distributeCommissions(transaction, agentCommission, platformShare);
         transaction.setStatus("completed");
-        transactionRepository.save(transaction);
+        Transaction savedTransaction = transactionRepository.save(transaction);
 
-        return mapToTransactionResponse(transaction, getPhone(agentId), client.phone(), getPhone(agentId));
+        log.info("✅ Dépôt Cash-In réussi - Transaction ID: {}", savedTransaction.getIdTransaction());
+
+        return mapToTransactionResponse(savedTransaction, getPhone(agentId), client.phone(), getPhone(agentId));
     }
 
     // RETRAIT (CASH-OUT) - Client → Agent
     @Transactional
     public TransactionResponse processWithdrawal(UniversalTransferRequest request, Long clientId) {
+        log.info("💰 Retrait Cash-Out initié par client: {} - Montant: {} - Receiver: {}",
+                clientId, request.amount(), request.receiverCode());
+
         UserProfileResponse agent = findUserByCode(request.receiverCode());
         if (!"agent".equals(agent.role())) {
             throw new InvalidTransactionException("Le receiver doit être un agent pour un retrait");
@@ -187,7 +197,7 @@ public class UniversalTransactionService {
         Transaction transaction = createTransaction(
                 clientId,
                 agent.idUser(),
-                "withdrawal",
+                "cash_out", // CORRECTION: "cash_out" au lieu de "withdrawal"
                 request.amount(),
                 fees,
                 agentCommission,
@@ -196,14 +206,19 @@ public class UniversalTransactionService {
                 "Retrait: " + request.description()
         );
 
+        log.info("💳 Exécution débit/credit - Client: {} → Agent: {}, Montant: {}, TotalDébit: {}, Frais: {}",
+                clientId, agent.idUser(), request.amount(), totalDebit, fees);
+
         walletService.decrementBalance(clientId, totalDebit);
         walletService.incrementBalance(agent.idUser(), request.amount());
 
         distributeCommissions(transaction, agentCommission, platformShare);
         transaction.setStatus("completed");
-        transactionRepository.save(transaction);
+        Transaction savedTransaction = transactionRepository.save(transaction);
 
-        return mapToTransactionResponse(transaction, getPhone(clientId), agent.phone(), agent.phone());
+        log.info("✅ Retrait Cash-Out réussi - Transaction ID: {}", savedTransaction.getIdTransaction());
+
+        return mapToTransactionResponse(savedTransaction, getPhone(clientId), agent.phone(), agent.phone());
     }
 
     // NOUVELLE MÉTHODE : Récupération réelle depuis User Service
@@ -249,33 +264,29 @@ public class UniversalTransactionService {
         try {
             log.info("🔍 WALLET SERVICE - Appel UserService pour client: {}", clientCode);
 
-            // ✅ LOG AVANT L'APPEL
             long startTime = System.currentTimeMillis();
 
-            ResponseEntity<UserProfileResponse> response = userServiceClient.getClientByCode(clientCode);
+            ResponseEntity<RoleInfoResponse> response = userServiceClient.getRoleInfoByCode("client", clientCode);
 
             long duration = System.currentTimeMillis() - startTime;
             log.info("🔍 WALLET SERVICE - Réponse reçue en {}ms", duration);
-            log.info("🔍 WALLET SERVICE - Status HTTP: {}", response.getStatusCode());
-            log.info("🔍 WALLET SERVICE - Headers: {}", response.getHeaders());
 
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                UserProfileResponse client = response.getBody();
+                RoleInfoResponse roleInfo = response.getBody();
 
-                // ✅ LOG CRITIQUE : Ce que Wallet Service reçoit vraiment
                 log.info("📥 WALLET SERVICE - DONNÉES REÇUES:");
-                log.info("📥 - ID: {}", client.idUser());
-                log.info("📥 - Username: {}", client.username());
-                log.info("📥 - Role: {}", client.role());
-                log.info("📥 - Phone: {}", client.phone());
-                log.info("📥 - Active: {}", client.isActive());
+                log.info("📥 - ID: {}", roleInfo.idUser());
+                log.info("📥 - Username: {}", roleInfo.username());
+                log.info("📥 - Role: {}", roleInfo.role());
+                log.info("📥 - Phone: {}", roleInfo.phone());
+                log.info("📥 - Active: {}", roleInfo.isActive());
 
-                // Vérification du rôle
-                if (!"client".equals(client.role())) {
-                    log.error("❌ WALLET SERVICE - Mauvais rôle: {} au lieu de 'client'", client.role());
-                    throw new InvalidTransactionException("Le code correspond à un " + client.role() + ", pas un client");
+                if (!"client".equals(roleInfo.role())) {
+                    log.error("❌ WALLET SERVICE - Mauvais rôle: {} au lieu de 'client'", roleInfo.role());
+                    throw new InvalidTransactionException("Le code correspond à un " + roleInfo.role() + ", pas un client");
                 }
 
+                UserProfileResponse client = convertToUserProfileResponse(roleInfo);
                 log.info("✅ WALLET SERVICE - Client validé: {} ({})", client.username(), client.idUser());
                 return client;
             } else {
@@ -293,16 +304,14 @@ public class UniversalTransactionService {
 
     private UserProfileResponse findAgentByCode(String agentCode) {
         try {
-            // ✅ NE PAS RETIRER LE PRÉFIXE - utiliser le code complet "A00001"
-            // Appel au User Service pour récupérer l'agent par son code COMPLET
-            ResponseEntity<UserProfileResponse> response = userServiceClient.getAgentByCode(agentCode);
+            ResponseEntity<RoleInfoResponse> response = userServiceClient.getRoleInfoByCode("agent", agentCode);
 
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                UserProfileResponse agent = response.getBody();
-                if (!"agent".equals(agent.role())) {
-                    throw new InvalidTransactionException("Le code correspond à un " + agent.role() + ", pas un agent");
+                RoleInfoResponse roleInfo = response.getBody();
+                if (!"agent".equals(roleInfo.role())) {
+                    throw new InvalidTransactionException("Le code correspond à un " + roleInfo.role() + ", pas un agent");
                 }
-                return agent;
+                return convertToUserProfileResponse(roleInfo);
             }
 
             throw new ReceiverNotFoundException("Agent non trouvé avec le code: " + agentCode);
@@ -315,16 +324,14 @@ public class UniversalTransactionService {
 
     private UserProfileResponse findMarchandByCode(String marchandCode) {
         try {
-            // ✅ NE PAS RETIRER LE PRÉFIXE - utiliser le code complet "M12345"
-            // Appel au User Service pour récupérer le marchand par son code COMPLET
-            ResponseEntity<UserProfileResponse> response = userServiceClient.getMarchandByCode(marchandCode);
+            ResponseEntity<RoleInfoResponse> response = userServiceClient.getRoleInfoByCode("marchand", marchandCode);
 
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                UserProfileResponse marchand = response.getBody();
-                if (!"marchand".equals(marchand.role())) {
-                    throw new InvalidTransactionException("Le code correspond à un " + marchand.role() + ", pas un marchand");
+                RoleInfoResponse roleInfo = response.getBody();
+                if (!"marchand".equals(roleInfo.role())) {
+                    throw new InvalidTransactionException("Le code correspond à un " + roleInfo.role() + ", pas un marchand");
                 }
-                return marchand;
+                return convertToUserProfileResponse(roleInfo);
             }
 
             throw new ReceiverNotFoundException("Marchand non trouvé avec le code: " + marchandCode);
@@ -333,6 +340,21 @@ public class UniversalTransactionService {
             log.error("❌ Erreur recherche marchand {}: {}", marchandCode, e.getMessage());
             throw new ReceiverNotFoundException("Marchand non trouvé: " + marchandCode);
         }
+    }
+
+    // MÉTHODE : Conversion de RoleInfoResponse vers UserProfileResponse
+    private UserProfileResponse convertToUserProfileResponse(RoleInfoResponse roleInfo) {
+        return new UserProfileResponse(
+                roleInfo.idUser(),
+                roleInfo.phone(),
+                roleInfo.username(),
+                null,
+                roleInfo.role(),
+                roleInfo.isActive(),
+                null,
+                null,
+                null, null, null, null, null
+        );
     }
 
     // MÉTHODES PRIVÉES EXISTANTES
@@ -359,7 +381,7 @@ public class UniversalTransactionService {
             commission.setDateAttribution(LocalDateTime.now());
             commission.setStatus("pending");
             agentCommissionRepository.save(commission);
-            log.debug("💰 Commission distribuée: {} BIF à agent {}", agentCommission, agentId);
+            log.info("💰 Commission distribuée: {} BIF à agent {}", agentCommission, agentId);
         }
 
         // Revenus plateforme
@@ -371,12 +393,11 @@ public class UniversalTransactionService {
             earnings.setDescription("Revenus de transaction " + transaction.getType());
             earnings.setStatut("credited");
             platformEarningsRepository.save(earnings);
-            log.debug("🏢 Revenus plateforme: {} BIF", platformShare);
+            log.info("🏢 Revenus plateforme: {} BIF", platformShare);
         }
     }
 
     private String getCurrentUserRole() {
-        // Récupération du rôle depuis le contexte de sécurité
         try {
             var authentication = SecurityContextHolder.getContext().getAuthentication();
             if (authentication != null && authentication.getPrincipal() instanceof org.springframework.security.core.userdetails.UserDetails) {
@@ -417,16 +438,27 @@ public class UniversalTransactionService {
     }
 
     private void validatePIN(Long userId, String pin) {
-        // Implémentation simplifiée - en prod, appeler Auth Service
         if (!"1234".equals(pin)) {
             throw new InvalidPINException("PIN invalide");
         }
     }
 
     private void validateAgentRole(Long agentId) {
-        UserProfileResponse agent = findUserByCode("A" + agentId);
-        if (!"agent".equals(agent.role())) {
-            throw new InvalidAgentException("Utilisateur n'est pas un agent");
+        try {
+            // Essayer de trouver l'agent par son ID directement
+            ResponseEntity<UserProfileResponse> response = userServiceClient.getUserById(agentId);
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                UserProfileResponse agent = response.getBody();
+                if (!"agent".equals(agent.role())) {
+                    throw new InvalidAgentException("Utilisateur n'est pas un agent");
+                }
+                log.info("✅ Agent validé: {} ({})", agent.username(), agent.idUser());
+            } else {
+                throw new InvalidAgentException("Agent non trouvé avec l'ID: " + agentId);
+            }
+        } catch (Exception e) {
+            log.error("❌ Erreur validation agent {}: {}", agentId, e.getMessage());
+            throw new InvalidAgentException("Erreur lors de la validation de l'agent: " + agentId);
         }
     }
 
@@ -446,12 +478,31 @@ public class UniversalTransactionService {
         transaction.setDescription(description);
         transaction.setStatus("pending");
         transaction.setDate(LocalDateTime.now());
-        return transactionRepository.save(transaction);
+
+        Transaction savedTransaction = transactionRepository.save(transaction);
+        log.info("📝 Transaction créée: ID {} - Type: {} - Statut: {}",
+                savedTransaction.getIdTransaction(), type, "pending");
+
+        return savedTransaction;
     }
 
     private void executeTransfer(Long senderId, Long receiverId, BigDecimal amount, BigDecimal totalDebit) {
-        walletService.decrementBalance(senderId, totalDebit);
-        walletService.incrementBalance(receiverId, amount);
+        log.info("💳 Début exécution transfert - Sender: {}, Receiver: {}, Amount: {}, TotalDebit: {}",
+                senderId, receiverId, amount, totalDebit);
+
+        try {
+            // Décrémenter le sender
+            walletService.decrementBalance(senderId, totalDebit);
+            log.info("✅ Sender {} décrementé de {} BIF", senderId, totalDebit);
+
+            // Incrémenter le receiver
+            walletService.incrementBalance(receiverId, amount);
+            log.info("✅ Receiver {} incrémenté de {} BIF", receiverId, amount);
+
+        } catch (Exception e) {
+            log.error("❌ Erreur lors de l'exécution du transfert: {}", e.getMessage());
+            throw e;
+        }
     }
 
     private TransactionResponse mapToTransactionResponse(Transaction transaction, String senderPhone,

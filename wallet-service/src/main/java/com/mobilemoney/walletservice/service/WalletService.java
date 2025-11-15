@@ -23,12 +23,15 @@ public class WalletService {
     private final WalletRepository walletRepository;
     private final TransactionRepository transactionRepository;
 
+
+    // ✅ CORRECTION : readOnly = true pour les lectures
+
     @Transactional(readOnly = true)
     public WalletResponse getMyWallet(Long userId) {
         log.info("📱 Récupération portefeuille pour user: {}", userId);
 
-        // ✅ FORCER LA CRÉATION AVANT LA LECTURE
-        Wallet wallet = getOrCreateWallet(userId);
+        // ✅ SIMPLIFICATION : Plus besoin de créer, le wallet existe toujours
+        Wallet wallet = findWalletByUserId(userId);
 
         // Récupérer la dernière transaction
         Optional<Transaction> lastTransaction = transactionRepository.findLastTransactionByUserId(userId);
@@ -50,22 +53,33 @@ public class WalletService {
     public BigDecimal getMyBalance(Long userId) {
         log.debug("💰 Récupération solde pour user: {}", userId);
 
-        // ✅ UTILISER LA MÉTHODE UNIFIÉE
-        Wallet wallet = getOrCreateWallet(userId);
+        // ✅ SIMPLIFICATION : Lecture directe
+        Wallet wallet = findWalletByUserId(userId);
         return wallet.getSolde();
     }
 
-    // ✅ NOUVELLE MÉTHODE UNIFIÉE POUR OBTENIR OU CRÉER LE WALLET
+    // ✅ NOUVELLE MÉTHODE SIMPLIFIÉE
+    private Wallet findWalletByUserId(Long userId) {
+        return walletRepository.findByIdUser(userId)
+                .orElseThrow(() -> {
+                    log.error("❌ Wallet non trouvé pour user: {} - Le trigger a échoué!", userId);
+                    return new WalletNotFoundException("Wallet non trouvé pour l'utilisateur: " + userId);
+                });
+    }
+
+
+    // ✅ CORRECTION : Transactional SANS readOnly pour l'écriture
     @Transactional
     public Wallet getOrCreateWallet(Long userId) {
         return walletRepository.findByIdUser(userId)
                 .orElseGet(() -> {
                     log.info("🆕 Création automatique du wallet pour user: {}", userId);
                     Wallet newWallet = new Wallet(userId);
-                    return walletRepository.save(newWallet);
+                    Wallet savedWallet = walletRepository.save(newWallet);
+                    log.info("✅ Wallet créé avec ID: {}", savedWallet.getIdUser());
+                    return savedWallet;
                 });
     }
-
     private void updateWalletTimestamp(Long userId) {
         walletRepository.findByIdUser(userId).ifPresent(wallet -> {
             wallet.setUpdatedAt(LocalDateTime.now());
@@ -89,19 +103,7 @@ public class WalletService {
         log.info("✅ Solde décrémenté avec succès");
     }
 
-    @Transactional
-    public void createWalletForUser(Long userId) {
-        if (!walletRepository.existsByIdUser(userId)) {
-            try {
-                Wallet wallet = new Wallet(userId);
-                walletRepository.save(wallet);
-                log.info("🆕 Portefeuille créé pour user: {}", userId);
-            } catch (Exception e) {
-                log.error("❌ Erreur création portefeuille pour user {}: {}", userId, e.getMessage());
-                throw new RuntimeException("Erreur lors de la création du portefeuille: " + e.getMessage());
-            }
-        }
-    }
+
 
     @Transactional(readOnly = true)
     public boolean hasSufficientBalance(Long userId, BigDecimal amount) {
@@ -123,6 +125,7 @@ public class WalletService {
     public boolean walletExists(Long userId) {
         return walletRepository.existsByIdUser(userId);
     }
+
 
     // Exceptions métier
     public static class WalletNotFoundException extends RuntimeException {

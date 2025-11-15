@@ -20,12 +20,12 @@ public class Wallet {
     private BigDecimal solde = BigDecimal.ZERO;
 
     @Column(name = "created_at")
-    private LocalDateTime createdAt = LocalDateTime.now(); // ✅ AJOUT: champ created_at
+    private LocalDateTime createdAt;
 
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private LocalDateTime updatedAt;
 
-    // ✅ CONSTRUCTEUR PAR DÉFAUT EXPLICITE
+    // ✅ CONSTRUCTEUR PAR DÉFAUT
     public Wallet() {}
 
     // ✅ CONSTRUCTEUR AVEC ID_USER
@@ -36,19 +36,19 @@ public class Wallet {
         this.updatedAt = LocalDateTime.now();
     }
 
-    @PreUpdate
-    public void preUpdate() {
-        this.updatedAt = LocalDateTime.now();
-    }
-
-    // ✅ MÉTHODE POUR INITIALISER LES DATES
-    @PostPersist
-    public void postPersist() {
+    // ✅ AJOUT : Méthode PrePersist pour garantir les dates
+    @PrePersist
+    public void prePersist() {
         if (this.createdAt == null) {
             this.createdAt = LocalDateTime.now();
         }
         if (this.updatedAt == null) {
             this.updatedAt = LocalDateTime.now();
         }
+    }
+
+    @PreUpdate
+    public void preUpdate() {
+        this.updatedAt = LocalDateTime.now();
     }
 }

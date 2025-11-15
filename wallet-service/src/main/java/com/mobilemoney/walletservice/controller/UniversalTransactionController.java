@@ -1,4 +1,4 @@
-// [file name]: UniversalTransactionController.java
+
 package com.mobilemoney.walletservice.controller;
 
 import com.mobilemoney.walletservice.config.CustomUserDetails;

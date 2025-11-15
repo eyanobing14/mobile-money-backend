@@ -34,11 +34,5 @@ public interface WalletRepository extends JpaRepository<Wallet, Long> {
     @Query("SELECT w FROM Wallet w WHERE w.updatedAt >= :since ORDER BY w.updatedAt DESC")
     List<Wallet> findRecentlyUpdatedWallets(@Param("since") LocalDateTime since);
 
-    // ✅ AJOUT : Méthode pour créer un wallet directement
-    @Modifying
-    @Query(value = "INSERT INTO wallet (id_user, solde, created_at, updated_at) " +
-            "SELECT :userId, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP " +
-            "WHERE NOT EXISTS (SELECT 1 FROM wallet WHERE id_user = :userId)",
-            nativeQuery = true)
-    int createWalletIfNotExists(@Param("userId") Long userId);
+
 }
