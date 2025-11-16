@@ -13,25 +13,7 @@ spring:
 
       routes:
         # =============================================
-        # ROUTES POUR WALLET SERVICE - CORRIGÉES
-        # =============================================
-        # Route pour Wallet Service - CORRIGÉE POUR SWAGGER
-        - id: wallet-service-api
-          uri: lb://wallet-service
-          predicates:
-            - Path=/wallets/api/v1/**, /wallets/v3/api-docs/**, /wallets/swagger-ui/**
-          filters:
-            - StripPrefix=1  # Enlève le préfixe /wallets
-
-        # Route pour l'UI Swagger de Wallet Service
-        - id: wallet-service-swagger
-          uri: lb://wallet-service
-          predicates:
-            - Path=/wallets/swagger-ui/**, /wallets/webjars/**, /wallets/swagger-resources/**
-          filters:
-            - StripPrefix=1
-        # =============================================
-        # ROUTES POUR AUTH SERVICE - CORRIGÉES
+        # ROUTES POUR AUTH SERVICE - NE RIEN CHANGER
         # =============================================
         - id: auth-service-all
           uri: lb://auth-service
@@ -41,7 +23,7 @@ spring:
             - StripPrefix=1  # Enlève le préfixe /auth
 
         # =============================================
-        # ROUTES POUR USER SERVICE - CORRIGÉES
+        # ROUTES POUR USER SERVICE - NE RIEN CHANGER
         # =============================================
         - id: user-service-all
           uri: lb://user-service
@@ -49,6 +31,40 @@ spring:
             - Path=/users/**
           filters:
             - StripPrefix=1  # Enlève le préfixe /users
+
+        # =============================================
+        # ROUTES POUR WALLET SERVICE - NE RIEN CHANGER
+        # =============================================
+        - id: wallet-service-api
+          uri: lb://wallet-service
+          predicates:
+            - Path=/wallets/api/v1/**, /wallets/v3/api-docs/**, /wallets/swagger-ui/**
+          filters:
+            - StripPrefix=1
+
+        - id: wallet-service-swagger
+          uri: lb://wallet-service
+          predicates:
+            - Path=/wallets/swagger-ui/**, /wallets/webjars/**, /wallets/swagger-resources/**
+          filters:
+            - StripPrefix=1
+
+        # =============================================
+        # ROUTES DE FALLBACK - NE RIEN CHANGER
+        # =============================================
+        - id: fallback-auth
+          uri: http://localhost:8765
+          predicates:
+            - Path=/fallback/auth
+          filters:
+            - StripPrefix=0
+
+        - id: fallback-user
+          uri: http://localhost:8765
+          predicates:
+            - Path=/fallback/user
+          filters:
+            - StripPrefix=0
 
 # Eureka
 eureka:
