@@ -91,7 +91,13 @@ public class UserController {
 
         return ResponseEntity.ok(userService.getRoleInfoByCode(code, roleType, userDetails.getUserId()));
     }
-
+    // Dans UserController.java
+    @GetMapping("/clients/code/{code}")
+    public ResponseEntity<RoleInfoResponse> getClientInfoByCode(
+            @PathVariable("code") String code,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(userService.getRoleInfoByCode(code, "client", userDetails.getUserId()));
+    }
     // === GESTION DES EXCEPTIONS ===
 
     @ExceptionHandler(UserService.UserNotFoundException.class)
