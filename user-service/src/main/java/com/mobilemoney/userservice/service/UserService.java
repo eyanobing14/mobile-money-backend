@@ -252,4 +252,10 @@ public class UserService {
             throw new AccessDeniedException("Accès réservé aux administrateurs");
         }
     }
+
+    @Transactional(readOnly = true)
+    public UserProfileResponse getUserByIdInternal(Long userId) {
+        User user = findUserById(userId);
+        return mapToUserProfileResponse(user);
+    }
 }

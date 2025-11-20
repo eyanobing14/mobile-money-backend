@@ -23,6 +23,9 @@ public interface UserServiceClient {
     @CircuitBreaker(name = "userService", fallbackMethod = "getUserByIdFallback")
     ResponseEntity<UserProfileResponse> getUserById(@PathVariable("idUser") Long idUser);
 
+    @GetMapping("/public/users/{userId}")
+    ResponseEntity<UserProfileResponse> getUserByIdPublic(@PathVariable("userId") Long userId);
+
     // Fallback methods
     default ResponseEntity<RoleInfoResponse> getRoleInfoByCodeFallback(String roleType, String code, Throwable t) {
         return ResponseEntity.status(503).body(createFallbackRoleInfo(roleType));

@@ -98,6 +98,14 @@ public class UserController {
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         return ResponseEntity.ok(userService.getRoleInfoByCode(code, "client", userDetails.getUserId()));
     }
+
+    @GetMapping("/public/users/{userId}")
+    @Operation(summary = "Récupérer un utilisateur (public pour services internes)")
+    public ResponseEntity<UserProfileResponse> getUserByIdPublic(@PathVariable("userId") Long userId) {
+        log.info("🔍 Appel public pour utilisateur ID: {}", userId);
+        return ResponseEntity.ok(userService.getUserByIdInternal(userId));
+    }
+
     // === GESTION DES EXCEPTIONS ===
 
     @ExceptionHandler(UserService.UserNotFoundException.class)

@@ -398,22 +398,36 @@ public class UniversalTransactionService {
             log.info("💰 Dépôt Cash-In initié par agent: {} - Montant: {} - Receiver: {}",
                     agentId, request.amount(), request.receiverCode());
 
+            // 1. VALIDER QUE L'UTILISATEUR EST BIEN UN AGENT
             validateAgentRole(agentId);
 
+            // 2. ✅ AJOUT: VALIDER LE PIN DE L'AGENT
+            validatePIN(agentId, request.pin());
+
+            // 3. VALIDER LE RECEIVER (doit être un client)
             UserProfileResponse client = findUserByCode(request.receiverCode());
             if (!"client".equals(client.role())) {
                 throw new InvalidTransactionException("Le receiver doit être un client pour un dépôt");
             }
 
-            // Pour dépôt: agent envoie à client, frais payés par le client mais déduits du montant envoyé
+            // 4. CALCUL DES FRAIS
             BigDecimal fees = feeCalculationService.calculateUniversalFees("agent", "client", request.amount());
             BigDecimal netAmount = request.amount().subtract(fees);
 
-            // Calcul des commissions
+            // 5. VALIDATION DU SOLDE AGENT
+            BigDecimal agentBalance = walletRepository.findBalanceByUserId(agentId);
+            if (agentBalance == null || agentBalance.compareTo(request.amount()) < 0) {
+                throw new InsufficientBalanceException(
+                        String.format("Solde agent insuffisant. Solde: %s BIF, Montant requis: %s BIF",
+                                agentBalance, request.amount())
+                );
+            }
+
+            // 6. CALCUL DES COMMISSIONS
             BigDecimal agentCommission = feeCalculationService.calculateAgentCommission(fees, "agent", "client");
             BigDecimal platformShare = feeCalculationService.calculatePlatformShare(fees, agentCommission);
 
-            // Création transaction
+            // 7. CRÉATION TRANSACTION
             transaction = createTransaction(
                     agentId,
                     client.idUser(),
@@ -429,15 +443,7 @@ public class UniversalTransactionService {
             log.info("💳 Exécution débit/credit - Agent: {} → Client: {}, Montant: {}, Net: {}, Frais: {}",
                     agentId, client.idUser(), request.amount(), netAmount, fees);
 
-            // Validation solde agent
-            BigDecimal agentBalance = walletRepository.findBalanceByUserId(agentId);
-            if (agentBalance == null || agentBalance.compareTo(request.amount()) < 0) {
-                throw new InsufficientBalanceException(
-                        String.format("Solde agent insuffisant. Solde: %s BIF, Montant requis: %s BIF",
-                                agentBalance, request.amount())
-                );
-            }
-
+            // 8. EXÉCUTION DU TRANSFERT
             // L'agent débite le montant total, le client reçoit le net
             Wallet agentWallet = walletRepository.findByIdUser(agentId)
                     .orElseThrow(() -> new WalletNotFoundException("Wallet agent non trouvé: " + agentId));
@@ -455,6 +461,7 @@ public class UniversalTransactionService {
             clientWallet.setUpdatedAt(LocalDateTime.now());
             walletRepository.save(clientWallet);
 
+            // 9. DISTRIBUTION DES COMMISSIONS
             distributeCommissions(transaction, agentCommission, platformShare);
             transaction.setStatus("completed");
             Transaction savedTransaction = transactionRepository.save(transaction);
@@ -786,7 +793,7 @@ public class UniversalTransactionService {
     private String getReceiverRole(Long receiverId) {
         try {
             if (receiverId == null) return null;
-            UserProfileResponse receiver = userServiceClient.getUserById(receiverId).getBody();
+            UserProfileResponse receiver = userServiceClient.getUserByIdPublic(receiverId).getBody();
             return receiver != null ? receiver.role() : null;
         } catch (Exception e) {
             log.warn("⚠️ Impossible de récupérer le rôle du receiver: {}", e.getMessage());
@@ -802,7 +809,8 @@ public class UniversalTransactionService {
 
     private void validateAgentRole(Long agentId) {
         try {
-            ResponseEntity<UserProfileResponse> response = userServiceClient.getUserById(agentId);
+            // Utiliser l'endpoint public
+            ResponseEntity<UserProfileResponse> response = userServiceClient.getUserByIdPublic(agentId);
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 UserProfileResponse agent = response.getBody();
                 if (!"agent".equals(agent.role())) {
@@ -854,7 +862,8 @@ public class UniversalTransactionService {
     private String getPhone(Long userId) {
         try {
             if (userId == null) return null;
-            UserProfileResponse user = userServiceClient.getUserById(userId).getBody();
+            // Utiliser l'endpoint public
+            UserProfileResponse user = userServiceClient.getUserByIdPublic(userId).getBody();
             return user != null ? user.phone() : "+2577" + String.format("%07d", userId);
         } catch (Exception e) {
             log.warn("⚠️ Impossible de récupérer le téléphone pour user {}, utilisation par défaut", userId);
