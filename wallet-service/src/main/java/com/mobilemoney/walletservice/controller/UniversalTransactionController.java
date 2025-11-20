@@ -73,8 +73,8 @@ public class UniversalTransactionController {
             @Valid @RequestBody UniversalTransferRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
 
-        // Le paiement utilise le transfert universel avec validation spécifique
-        TransactionResponse response = transactionService.processUniversalTransfer(request, userDetails.getUserId());
+        // Utiliser la méthode dédiée pour paiement marchand
+        TransactionResponse response = transactionService.processPayment(request, userDetails.getUserId());
         return ResponseEntity.status(201).body(response);
     }
 

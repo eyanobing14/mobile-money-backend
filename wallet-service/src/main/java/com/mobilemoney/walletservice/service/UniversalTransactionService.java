@@ -80,8 +80,8 @@ public class UniversalTransactionService {
                 throw new ReceiverNotFoundException("Receiver non trouvé: " + request.receiverCode());
             }
 
-            // 2. VALIDATION DES RÔLES - NOUVEAU
-            validateRoleRestrictions(senderId, receiver);
+            // 2. VALIDATION DES RÔLES - NOUVELLE VERSION
+            validateRoleRestrictionsForTransfer(senderId, receiver);
 
             // 3. VALIDATION DU SOLDE AVANT TOUTE OPÉRATION
             validateBalanceAndPIN(senderId, request.amount(), request.pin(), receiver.role());
@@ -107,7 +107,7 @@ public class UniversalTransactionService {
                     request.description()
             );
 
-            // 6. EXÉCUTION DU TRANSFERT (atomique) - CORRECTION CRITIQUE
+            // 6. EXÉCUTION DU TRANSFERT (atomique)
             executeAtomicTransfer(senderId, receiver.idUser(), request.amount(), totalDebit);
 
             // 7. CALCUL ET DISTRIBUTION DES COMMISSIONS
@@ -151,15 +151,104 @@ public class UniversalTransactionService {
     }
 
     /**
-     * VALIDATION DES RESTRICTIONS DE RÔLE - NOUVELLE MÉTHODE
+     * PAIEMENT MARCHAND - Client/Agent → Marchand
      */
-    private void validateRoleRestrictions(Long senderId, UserProfileResponse receiver) {
+    @Transactional
+    public TransactionResponse processPayment(UniversalTransferRequest request, Long senderId) {
+        Transaction transaction = null;
+
+        try {
+            log.info("🛒 Début paiement marchand: {} BIF de {} vers {}",
+                    request.amount(), senderId, request.receiverCode());
+
+            // 1. VALIDATION DU RECEIVER (doit être un marchand)
+            UserProfileResponse receiver = findUserByCode(request.receiverCode());
+            if (receiver == null) {
+                throw new ReceiverNotFoundException("Marchand non trouvé: " + request.receiverCode());
+            }
+
+            // 2. VALIDATION SPÉCIFIQUE PAIEMENT MARCHAND
+            if (!"marchand".equals(receiver.role())) {
+                throw new InvalidTransactionException("Le receiver doit être un marchand pour un paiement. Receiver: " + receiver.role());
+            }
+
+            String senderRole = getCurrentUserRole();
+            if (!"client".equals(senderRole) && !"agent".equals(senderRole)) {
+                throw new InvalidTransactionException("Seuls les clients et agents peuvent effectuer des paiements marchands. Sender: " + senderRole);
+            }
+
+            // 3. VALIDATION DU SOLDE ET PIN
+            validateBalanceAndPIN(senderId, request.amount(), request.pin(), receiver.role());
+
+            // 4. CALCUL DES FRAIS SPÉCIFIQUES PAIEMENT MARCHAND
+            BigDecimal fees = feeCalculationService.calculateUniversalFees(senderRole, receiver.role(), request.amount());
+            BigDecimal totalDebit = request.amount().add(fees);
+
+            log.info("💰 Calcul frais paiement: Montant={}, Frais={}, TotalDébit={}",
+                    request.amount(), fees, totalDebit);
+
+            // 5. CRÉATION DE LA TRANSACTION (type: paiement_marchand)
+            transaction = createTransaction(
+                    senderId,
+                    receiver.idUser(),
+                    "paiement_marchand", // Type spécifique pour paiement
+                    request.amount(),
+                    fees,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    getAgentIdIfApplicable(senderRole, receiver.role(), senderId, receiver.idUser()),
+                    "Paiement: " + request.description()
+            );
+
+            // 6. EXÉCUTION DU TRANSFERT
+            executeAtomicTransfer(senderId, receiver.idUser(), request.amount(), totalDebit);
+
+            // 7. CALCUL ET DISTRIBUTION DES COMMISSIONS
+            BigDecimal agentCommission = feeCalculationService.calculateAgentCommission(fees, senderRole, receiver.role());
+            BigDecimal platformShare = feeCalculationService.calculatePlatformShare(fees, agentCommission);
+
+            updateTransactionCommissions(transaction, agentCommission, platformShare);
+            distributeCommissions(transaction, agentCommission, platformShare);
+
+            // 8. MISE À JOUR FINALE
+            transaction.setStatus("completed");
+            Transaction savedTransaction = transactionRepository.save(transaction);
+
+            log.info("✅ Paiement marchand réussi: Transaction ID: {}, Montant: {} BIF",
+                    savedTransaction.getIdTransaction(), request.amount());
+
+            return mapToTransactionResponse(savedTransaction, getPhone(senderId), receiver.phone(),
+                    getAgentPhone(savedTransaction.getIdAgentImplique()));
+
+        } catch (Exception e) {
+            log.error("❌ Échec paiement marchand: {}", e.getMessage());
+
+            if (transaction != null) {
+                try {
+                    transaction.setStatus("failed");
+                    transactionRepository.save(transaction);
+                } catch (Exception ex) {
+                    log.error("❌ Impossible de marquer la transaction comme failed: {}", ex.getMessage());
+                }
+            }
+
+            throw e;
+        } finally {
+            monitoringAspect.recordTransactionVolume(request.amount().doubleValue());
+        }
+    }
+
+    /**
+     * VALIDATION DES RESTRICTIONS DE RÔLE POUR TRANSFERT UNIVERSEL
+     * Client→Client, Agent→Agent, Marchand→Marchand uniquement
+     */
+    private void validateRoleRestrictionsForTransfer(Long senderId, UserProfileResponse receiver) {
         String senderRole = getCurrentUserRole();
         String receiverRole = receiver.role();
 
-        log.info("🔒 Validation rôles: {} → {}", senderRole, receiverRole);
+        log.info("🔒 Validation rôles transfert: {} → {}", senderRole, receiverRole);
 
-        // Règles métier:
+        // Règles métier pour transfert universel:
         // - Client → Client uniquement
         // - Agent → Agent uniquement
         // - Marchand → Marchand uniquement
@@ -192,7 +281,7 @@ public class UniversalTransactionService {
                 throw new InvalidTransactionException("Rôle sender non supporté: " + senderRole);
         }
 
-        log.info("✅ Validation rôles réussie: {} → {}", senderRole, receiverRole);
+        log.info("✅ Validation rôles transfert réussie: {} → {}", senderRole, receiverRole);
     }
 
     /**
@@ -222,7 +311,7 @@ public class UniversalTransactionService {
     }
 
     /**
-     * EXÉCUTION ATOMIQUE DU TRANSFERT - CORRECTION CRITIQUE
+     * EXÉCUTION ATOMIQUE DU TRANSFERT
      */
     private void executeAtomicTransfer(Long senderId, Long receiverId, BigDecimal amount,
                                        BigDecimal totalDebit) {
@@ -244,10 +333,9 @@ public class UniversalTransactionService {
                 );
             }
 
-            // DÉBIT DU SENDER - CORRECTION: Utilisation directe du repository
+            // DÉBIT DU SENDER
             log.info("➖ Tentative de débit pour sender {}: {} BIF", senderId, totalDebit);
 
-            // Méthode directe avec findByIdUser + save
             Wallet senderWallet = walletRepository.findByIdUser(senderId)
                     .orElseThrow(() -> new WalletNotFoundException("Wallet sender non trouvé: " + senderId));
 
@@ -350,7 +438,7 @@ public class UniversalTransactionService {
                 );
             }
 
-            // L'agent débite le montant total, le client reçoit le net - CORRECTION ICI
+            // L'agent débite le montant total, le client reçoit le net
             Wallet agentWallet = walletRepository.findByIdUser(agentId)
                     .orElseThrow(() -> new WalletNotFoundException("Wallet agent non trouvé: " + agentId));
 
@@ -439,7 +527,7 @@ public class UniversalTransactionService {
             log.info("💳 Exécution débit/credit - Client: {} → Agent: {}, Montant: {}, TotalDébit: {}, Frais: {}",
                     clientId, agent.idUser(), request.amount(), totalDebit, fees);
 
-            // Exécution du transfert - CORRECTION ICI
+            // Exécution du transfert
             Wallet clientWallet = walletRepository.findByIdUser(clientId)
                     .orElseThrow(() -> new WalletNotFoundException("Wallet client non trouvé: " + clientId));
 

@@ -35,19 +35,23 @@ public class FeeCalculationService {
      * Initialise les pourcentages de frais universels selon la matrice des rôles
      */
     private void initializeUniversalFeePercentages() {
+        // Transferts entre mêmes rôles
         universalFeePercentages.put("client_to_client", BigDecimal.valueOf(1.0));
-        universalFeePercentages.put("client_to_agent", BigDecimal.valueOf(1.5));
-        universalFeePercentages.put("client_to_marchand", BigDecimal.valueOf(0.5));
-        universalFeePercentages.put("agent_to_client", BigDecimal.valueOf(1.0));
         universalFeePercentages.put("agent_to_agent", BigDecimal.valueOf(1.0));
+        universalFeePercentages.put("marchand_to_marchand", BigDecimal.valueOf(0.5));
+
+        // Paiements marchands
+        universalFeePercentages.put("client_to_marchand", BigDecimal.valueOf(0.5));
         universalFeePercentages.put("agent_to_marchand", BigDecimal.valueOf(0.5));
+
+        // Autres combinaisons
+        universalFeePercentages.put("client_to_agent", BigDecimal.valueOf(1.5));
+        universalFeePercentages.put("agent_to_client", BigDecimal.valueOf(1.0));
         universalFeePercentages.put("marchand_to_client", BigDecimal.valueOf(1.0));
         universalFeePercentages.put("marchand_to_agent", BigDecimal.valueOf(1.5));
-        universalFeePercentages.put("marchand_to_marchand", BigDecimal.valueOf(0.5));
 
         log.info("✅ Pourcentages de frais universels initialisés: {} combinaisons", universalFeePercentages.size());
     }
-
     /**
      * Calcul des frais pour l'API publique (endpoint /calculate)
      */
