@@ -65,168 +65,426 @@ public class UniversalTransactionService {
         );
     }
 
-    // TRANSACTION UNIVERSELLE
+    // TRANSACTION UNIVERSELLE - CORRIGÉE AVEC RESTRICTIONS DE RÔLE
     @Transactional
     public TransactionResponse processUniversalTransfer(UniversalTransferRequest request, Long senderId) {
-        long startTime = System.currentTimeMillis();
-        boolean success = false;
+        Transaction transaction = null;
 
         try {
-            log.info("🔄 Transfert universel: {} BIF de {} vers {}",
+            log.info("🔄 Début transfert universel: {} BIF de {} vers {}",
                     request.amount(), senderId, request.receiverCode());
 
-            // Validation du receiver
+            // 1. VALIDATION DU RECEIVER
             UserProfileResponse receiver = findUserByCode(request.receiverCode());
-            validateTransaction(senderId, receiver.idUser(), request.amount(), request.pin());
+            if (receiver == null) {
+                throw new ReceiverNotFoundException("Receiver non trouvé: " + request.receiverCode());
+            }
 
-            // Calcul des frais
+            // 2. VALIDATION DES RÔLES - NOUVEAU
+            validateRoleRestrictions(senderId, receiver);
+
+            // 3. VALIDATION DU SOLDE AVANT TOUTE OPÉRATION
+            validateBalanceAndPIN(senderId, request.amount(), request.pin(), receiver.role());
+
+            // 4. CALCUL DES FRAIS
             String senderRole = getCurrentUserRole();
             BigDecimal fees = feeCalculationService.calculateUniversalFees(senderRole, receiver.role(), request.amount());
             BigDecimal totalDebit = request.amount().add(fees);
 
-            // Calcul des commissions
-            BigDecimal agentCommission = feeCalculationService.calculateAgentCommission(fees, senderRole, receiver.role());
-            BigDecimal platformShare = feeCalculationService.calculatePlatformShare(fees, agentCommission);
+            log.info("💰 Calcul frais: Montant={}, Frais={}, TotalDébit={}",
+                    request.amount(), fees, totalDebit);
 
-            // Création de la transaction
-            Transaction transaction = createTransaction(
+            // 5. CRÉATION DE LA TRANSACTION (statut: pending)
+            transaction = createTransaction(
                     senderId,
                     receiver.idUser(),
                     "transfert",
                     request.amount(),
                     fees,
-                    agentCommission,
-                    platformShare,
+                    BigDecimal.ZERO, // commission calculée après
+                    BigDecimal.ZERO, // part plateforme calculée après
                     getAgentIdIfApplicable(senderRole, receiver.role(), senderId, receiver.idUser()),
                     request.description()
             );
 
-            // Exécution du transfert
-            executeTransfer(senderId, receiver.idUser(), request.amount(), totalDebit);
+            // 6. EXÉCUTION DU TRANSFERT (atomique) - CORRECTION CRITIQUE
+            executeAtomicTransfer(senderId, receiver.idUser(), request.amount(), totalDebit);
 
-            // Distribution des commissions si applicable
+            // 7. CALCUL ET DISTRIBUTION DES COMMISSIONS
+            BigDecimal agentCommission = feeCalculationService.calculateAgentCommission(fees, senderRole, receiver.role());
+            BigDecimal platformShare = feeCalculationService.calculatePlatformShare(fees, agentCommission);
+
+            // Mise à jour de la transaction avec les commissions
+            updateTransactionCommissions(transaction, agentCommission, platformShare);
+
+            // Distribution des commissions
             distributeCommissions(transaction, agentCommission, platformShare);
 
+            // 8. MISE À JOUR FINALE DU STATUT
             transaction.setStatus("completed");
             Transaction savedTransaction = transactionRepository.save(transaction);
 
-            log.info("✅ Transfert universel réussi: {} BIF de {} vers {} - Transaction ID: {}",
-                    request.amount(), senderId, receiver.idUser(), savedTransaction.getIdTransaction());
-            success = true;
+            log.info("✅ Transfert universel réussi: Transaction ID: {}, Montant: {} BIF",
+                    savedTransaction.getIdTransaction(), request.amount());
 
             return mapToTransactionResponse(savedTransaction, getPhone(senderId), receiver.phone(),
                     getAgentPhone(savedTransaction.getIdAgentImplique()));
 
         } catch (Exception e) {
-            log.error("❌ Transfert universel échoué: {}", e.getMessage());
+            log.error("❌ Échec transfert universel: {}", e.getMessage());
+
+            // 9. GESTION D'ÉCHEC - Marquer la transaction comme failed
+            if (transaction != null) {
+                try {
+                    transaction.setStatus("failed");
+                    transactionRepository.save(transaction);
+                    log.warn("⚠️ Transaction marquée comme failed: {}", transaction.getIdTransaction());
+                } catch (Exception ex) {
+                    log.error("❌ Impossible de marquer la transaction comme failed: {}", ex.getMessage());
+                }
+            }
+
             throw e;
         } finally {
             monitoringAspect.recordTransactionVolume(request.amount().doubleValue());
         }
     }
 
-    // DÉPÔT (CASH-IN) - Agent → Client
+    /**
+     * VALIDATION DES RESTRICTIONS DE RÔLE - NOUVELLE MÉTHODE
+     */
+    private void validateRoleRestrictions(Long senderId, UserProfileResponse receiver) {
+        String senderRole = getCurrentUserRole();
+        String receiverRole = receiver.role();
+
+        log.info("🔒 Validation rôles: {} → {}", senderRole, receiverRole);
+
+        // Règles métier:
+        // - Client → Client uniquement
+        // - Agent → Agent uniquement
+        // - Marchand → Marchand uniquement
+        switch (senderRole) {
+            case "client":
+                if (!"client".equals(receiverRole)) {
+                    throw new InvalidTransactionException(
+                            "Les clients ne peuvent transférer qu'à d'autres clients. Receiver: " + receiverRole
+                    );
+                }
+                break;
+
+            case "agent":
+                if (!"agent".equals(receiverRole)) {
+                    throw new InvalidTransactionException(
+                            "Les agents ne peuvent transférer qu'à d'autres agents. Receiver: " + receiverRole
+                    );
+                }
+                break;
+
+            case "marchand":
+                if (!"marchand".equals(receiverRole)) {
+                    throw new InvalidTransactionException(
+                            "Les marchands ne peuvent transférer qu'à d'autres marchands. Receiver: " + receiverRole
+                    );
+                }
+                break;
+
+            default:
+                throw new InvalidTransactionException("Rôle sender non supporté: " + senderRole);
+        }
+
+        log.info("✅ Validation rôles réussie: {} → {}", senderRole, receiverRole);
+    }
+
+    /**
+     * VALIDATION COMPLÈTE DU SOLDE ET DU PIN
+     */
+    private void validateBalanceAndPIN(Long senderId, BigDecimal amount, String pin, String receiverRole) {
+        // Validation PIN
+        validatePIN(senderId, pin);
+
+        // Récupération du solde actuel
+        BigDecimal currentBalance = walletService.getMyBalance(senderId);
+
+        // Calcul des frais pour la validation
+        String senderRole = getCurrentUserRole();
+        BigDecimal fees = feeCalculationService.calculateUniversalFees(senderRole, receiverRole, amount);
+        BigDecimal totalRequired = amount.add(fees);
+
+        log.debug("🔍 Validation solde: SoldeActuel={}, Montant={}, Frais={}, TotalRequis={}",
+                currentBalance, amount, fees, totalRequired);
+
+        if (currentBalance.compareTo(totalRequired) < 0) {
+            throw new InsufficientBalanceException(
+                    String.format("Solde insuffisant. Solde actuel: %s BIF, Montant requis: %s BIF (montant: %s BIF + frais: %s BIF)",
+                            currentBalance, totalRequired, amount, fees)
+            );
+        }
+    }
+
+    /**
+     * EXÉCUTION ATOMIQUE DU TRANSFERT - CORRECTION CRITIQUE
+     */
+    private void executeAtomicTransfer(Long senderId, Long receiverId, BigDecimal amount,
+                                       BigDecimal totalDebit) {
+        try {
+            log.info("💳 Début exécution atomique - Sender: {}, Receiver: {}, Amount: {}, TotalDebit: {}",
+                    senderId, receiverId, amount, totalDebit);
+
+            // Vérification solde sender AVANT débit
+            BigDecimal senderBalanceBefore = walletRepository.findBalanceByUserId(senderId);
+            BigDecimal receiverBalanceBefore = walletRepository.findBalanceByUserId(receiverId);
+
+            log.info("📊 Soldes avant transfert - Sender: {} BIF, Receiver: {} BIF",
+                    senderBalanceBefore, receiverBalanceBefore);
+
+            if (senderBalanceBefore == null || senderBalanceBefore.compareTo(totalDebit) < 0) {
+                throw new InsufficientBalanceException(
+                        String.format("Solde insuffisant au moment de l'exécution. Solde: %s, Requis: %s",
+                                senderBalanceBefore, totalDebit)
+                );
+            }
+
+            // DÉBIT DU SENDER - CORRECTION: Utilisation directe du repository
+            log.info("➖ Tentative de débit pour sender {}: {} BIF", senderId, totalDebit);
+
+            // Méthode directe avec findByIdUser + save
+            Wallet senderWallet = walletRepository.findByIdUser(senderId)
+                    .orElseThrow(() -> new WalletNotFoundException("Wallet sender non trouvé: " + senderId));
+
+            BigDecimal newSenderBalance = senderWallet.getSolde().subtract(totalDebit);
+            if (newSenderBalance.compareTo(BigDecimal.ZERO) < 0) {
+                throw new InsufficientBalanceException("Solde insuffisant après calcul");
+            }
+
+            senderWallet.setSolde(newSenderBalance);
+            senderWallet.setUpdatedAt(LocalDateTime.now());
+            walletRepository.save(senderWallet);
+
+            log.info("✅ Sender {} débité de {} BIF. Nouveau solde: {} BIF",
+                    senderId, totalDebit, newSenderBalance);
+
+            // CRÉDIT DU RECEIVER
+            log.info("➕ Tentative de crédit pour receiver {}: {} BIF", receiverId, amount);
+
+            Wallet receiverWallet = walletRepository.findByIdUser(receiverId)
+                    .orElseThrow(() -> new WalletNotFoundException("Wallet receiver non trouvé: " + receiverId));
+
+            BigDecimal newReceiverBalance = receiverWallet.getSolde().add(amount);
+            receiverWallet.setSolde(newReceiverBalance);
+            receiverWallet.setUpdatedAt(LocalDateTime.now());
+            walletRepository.save(receiverWallet);
+
+            log.info("✅ Receiver {} crédité de {} BIF. Nouveau solde: {} BIF",
+                    receiverId, amount, newReceiverBalance);
+
+            // Vérification finale des soldes
+            BigDecimal senderBalanceAfter = walletRepository.findBalanceByUserId(senderId);
+            BigDecimal receiverBalanceAfter = walletRepository.findBalanceByUserId(receiverId);
+
+            log.info("📊 Soldes après transfert - Sender: {} BIF, Receiver: {} BIF",
+                    senderBalanceAfter, receiverBalanceAfter);
+
+        } catch (Exception e) {
+            log.error("❌ Erreur lors de l'exécution atomique du transfert: {}", e.getMessage());
+            throw new RuntimeException("Échec de l'exécution du transfert: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * MISE À JOUR DES COMMISSIONS DANS LA TRANSACTION
+     */
+    private void updateTransactionCommissions(Transaction transaction, BigDecimal agentCommission, BigDecimal platformShare) {
+        transaction.setCommissionAgent(agentCommission);
+        transaction.setPartPlateforme(platformShare);
+        transactionRepository.save(transaction);
+        log.info("💰 Commissions mises à jour - Agent: {} BIF, Plateforme: {} BIF",
+                agentCommission, platformShare);
+    }
+
+    // DÉPÔT (CASH-IN) - Agent → Client - CORRIGÉ
     @Transactional
     public TransactionResponse processDeposit(UniversalTransferRequest request, Long agentId) {
-        log.info("💰 Dépôt Cash-In initié par agent: {} - Montant: {} - Receiver: {}",
-                agentId, request.amount(), request.receiverCode());
+        Transaction transaction = null;
 
-        validateAgentRole(agentId);
+        try {
+            log.info("💰 Dépôt Cash-In initié par agent: {} - Montant: {} - Receiver: {}",
+                    agentId, request.amount(), request.receiverCode());
 
-        UserProfileResponse client = findUserByCode(request.receiverCode());
-        if (!"client".equals(client.role())) {
-            throw new InvalidTransactionException("Le receiver doit être un client pour un dépôt");
+            validateAgentRole(agentId);
+
+            UserProfileResponse client = findUserByCode(request.receiverCode());
+            if (!"client".equals(client.role())) {
+                throw new InvalidTransactionException("Le receiver doit être un client pour un dépôt");
+            }
+
+            // Pour dépôt: agent envoie à client, frais payés par le client mais déduits du montant envoyé
+            BigDecimal fees = feeCalculationService.calculateUniversalFees("agent", "client", request.amount());
+            BigDecimal netAmount = request.amount().subtract(fees);
+
+            // Calcul des commissions
+            BigDecimal agentCommission = feeCalculationService.calculateAgentCommission(fees, "agent", "client");
+            BigDecimal platformShare = feeCalculationService.calculatePlatformShare(fees, agentCommission);
+
+            // Création transaction
+            transaction = createTransaction(
+                    agentId,
+                    client.idUser(),
+                    "cash_in",
+                    request.amount(),
+                    fees,
+                    agentCommission,
+                    platformShare,
+                    agentId,
+                    "Dépôt: " + request.description()
+            );
+
+            log.info("💳 Exécution débit/credit - Agent: {} → Client: {}, Montant: {}, Net: {}, Frais: {}",
+                    agentId, client.idUser(), request.amount(), netAmount, fees);
+
+            // Validation solde agent
+            BigDecimal agentBalance = walletRepository.findBalanceByUserId(agentId);
+            if (agentBalance == null || agentBalance.compareTo(request.amount()) < 0) {
+                throw new InsufficientBalanceException(
+                        String.format("Solde agent insuffisant. Solde: %s BIF, Montant requis: %s BIF",
+                                agentBalance, request.amount())
+                );
+            }
+
+            // L'agent débite le montant total, le client reçoit le net - CORRECTION ICI
+            Wallet agentWallet = walletRepository.findByIdUser(agentId)
+                    .orElseThrow(() -> new WalletNotFoundException("Wallet agent non trouvé: " + agentId));
+
+            BigDecimal newAgentBalance = agentWallet.getSolde().subtract(request.amount());
+            agentWallet.setSolde(newAgentBalance);
+            agentWallet.setUpdatedAt(LocalDateTime.now());
+            walletRepository.save(agentWallet);
+
+            Wallet clientWallet = walletRepository.findByIdUser(client.idUser())
+                    .orElseThrow(() -> new WalletNotFoundException("Wallet client non trouvé: " + client.idUser()));
+
+            BigDecimal newClientBalance = clientWallet.getSolde().add(netAmount);
+            clientWallet.setSolde(newClientBalance);
+            clientWallet.setUpdatedAt(LocalDateTime.now());
+            walletRepository.save(clientWallet);
+
+            distributeCommissions(transaction, agentCommission, platformShare);
+            transaction.setStatus("completed");
+            Transaction savedTransaction = transactionRepository.save(transaction);
+
+            log.info("✅ Dépôt Cash-In réussi - Transaction ID: {}", savedTransaction.getIdTransaction());
+
+            return mapToTransactionResponse(savedTransaction, getPhone(agentId), client.phone(), getPhone(agentId));
+
+        } catch (Exception e) {
+            log.error("❌ Échec dépôt Cash-In: {}", e.getMessage());
+
+            if (transaction != null) {
+                try {
+                    transaction.setStatus("failed");
+                    transactionRepository.save(transaction);
+                } catch (Exception ex) {
+                    log.error("❌ Impossible de marquer la transaction comme failed: {}", ex.getMessage());
+                }
+            }
+
+            throw e;
         }
-
-        // Pour dépôt: agent envoie à client, frais payés par le client mais déduits du montant envoyé
-        BigDecimal fees = feeCalculationService.calculateUniversalFees("agent", "client", request.amount());
-        BigDecimal netAmount = request.amount().subtract(fees);
-
-        // Calcul des commissions
-        BigDecimal agentCommission = feeCalculationService.calculateAgentCommission(fees, "agent", "client");
-        BigDecimal platformShare = feeCalculationService.calculatePlatformShare(fees, agentCommission);
-
-        Transaction transaction = createTransaction(
-                agentId,
-                client.idUser(),
-                "cash_in", // CORRECTION: "cash_in" au lieu de "deposit"
-                request.amount(),
-                fees,
-                agentCommission,
-                platformShare,
-                agentId,
-                "Dépôt: " + request.description()
-        );
-
-        log.info("💳 Exécution débit/credit - Agent: {} → Client: {}, Montant: {}, Net: {}, Frais: {}",
-                agentId, client.idUser(), request.amount(), netAmount, fees);
-
-        // L'agent débite le montant total, le client reçoit le net
-        walletService.decrementBalance(agentId, request.amount());
-        walletService.incrementBalance(client.idUser(), netAmount);
-
-        distributeCommissions(transaction, agentCommission, platformShare);
-        transaction.setStatus("completed");
-        Transaction savedTransaction = transactionRepository.save(transaction);
-
-        log.info("✅ Dépôt Cash-In réussi - Transaction ID: {}", savedTransaction.getIdTransaction());
-
-        return mapToTransactionResponse(savedTransaction, getPhone(agentId), client.phone(), getPhone(agentId));
     }
 
-    // RETRAIT (CASH-OUT) - Client → Agent
+    // RETRAIT (CASH-OUT) - Client → Agent - CORRIGÉ
     @Transactional
     public TransactionResponse processWithdrawal(UniversalTransferRequest request, Long clientId) {
-        log.info("💰 Retrait Cash-Out initié par client: {} - Montant: {} - Receiver: {}",
-                clientId, request.amount(), request.receiverCode());
+        Transaction transaction = null;
 
-        UserProfileResponse agent = findUserByCode(request.receiverCode());
-        if (!"agent".equals(agent.role())) {
-            throw new InvalidTransactionException("Le receiver doit être un agent pour un retrait");
+        try {
+            log.info("💰 Retrait Cash-Out initié par client: {} - Montant: {} - Receiver: {}",
+                    clientId, request.amount(), request.receiverCode());
+
+            UserProfileResponse agent = findUserByCode(request.receiverCode());
+            if (!"agent".equals(agent.role())) {
+                throw new InvalidTransactionException("Le receiver doit être un agent pour un retrait");
+            }
+
+            validatePIN(clientId, request.pin());
+
+            BigDecimal fees = feeCalculationService.calculateUniversalFees("client", "agent", request.amount());
+            BigDecimal totalDebit = request.amount().add(fees);
+
+            // Validation solde client
+            BigDecimal clientBalance = walletRepository.findBalanceByUserId(clientId);
+            if (clientBalance == null || clientBalance.compareTo(totalDebit) < 0) {
+                throw new InsufficientBalanceException(
+                        String.format("Solde client insuffisant. Solde: %s BIF, Montant requis: %s BIF",
+                                clientBalance, totalDebit)
+                );
+            }
+
+            // Calcul des commissions
+            BigDecimal agentCommission = feeCalculationService.calculateAgentCommission(fees, "client", "agent");
+            BigDecimal platformShare = feeCalculationService.calculatePlatformShare(fees, agentCommission);
+
+            // Création transaction
+            transaction = createTransaction(
+                    clientId,
+                    agent.idUser(),
+                    "cash_out",
+                    request.amount(),
+                    fees,
+                    agentCommission,
+                    platformShare,
+                    agent.idUser(),
+                    "Retrait: " + request.description()
+            );
+
+            log.info("💳 Exécution débit/credit - Client: {} → Agent: {}, Montant: {}, TotalDébit: {}, Frais: {}",
+                    clientId, agent.idUser(), request.amount(), totalDebit, fees);
+
+            // Exécution du transfert - CORRECTION ICI
+            Wallet clientWallet = walletRepository.findByIdUser(clientId)
+                    .orElseThrow(() -> new WalletNotFoundException("Wallet client non trouvé: " + clientId));
+
+            BigDecimal newClientBalance = clientWallet.getSolde().subtract(totalDebit);
+            clientWallet.setSolde(newClientBalance);
+            clientWallet.setUpdatedAt(LocalDateTime.now());
+            walletRepository.save(clientWallet);
+
+            Wallet agentWallet = walletRepository.findByIdUser(agent.idUser())
+                    .orElseThrow(() -> new WalletNotFoundException("Wallet agent non trouvé: " + agent.idUser()));
+
+            BigDecimal newAgentBalance = agentWallet.getSolde().add(request.amount());
+            agentWallet.setSolde(newAgentBalance);
+            agentWallet.setUpdatedAt(LocalDateTime.now());
+            walletRepository.save(agentWallet);
+
+            distributeCommissions(transaction, agentCommission, platformShare);
+            transaction.setStatus("completed");
+            Transaction savedTransaction = transactionRepository.save(transaction);
+
+            log.info("✅ Retrait Cash-Out réussi - Transaction ID: {}", savedTransaction.getIdTransaction());
+
+            return mapToTransactionResponse(savedTransaction, getPhone(clientId), agent.phone(), agent.phone());
+
+        } catch (Exception e) {
+            log.error("❌ Échec retrait Cash-Out: {}", e.getMessage());
+
+            if (transaction != null) {
+                try {
+                    transaction.setStatus("failed");
+                    transactionRepository.save(transaction);
+                } catch (Exception ex) {
+                    log.error("❌ Impossible de marquer la transaction comme failed: {}", ex.getMessage());
+                }
+            }
+
+            throw e;
         }
-
-        validatePIN(clientId, request.pin());
-
-        BigDecimal fees = feeCalculationService.calculateUniversalFees("client", "agent", request.amount());
-        BigDecimal totalDebit = request.amount().add(fees);
-
-        // Calcul des commissions
-        BigDecimal agentCommission = feeCalculationService.calculateAgentCommission(fees, "client", "agent");
-        BigDecimal platformShare = feeCalculationService.calculatePlatformShare(fees, agentCommission);
-
-        Transaction transaction = createTransaction(
-                clientId,
-                agent.idUser(),
-                "cash_out", // CORRECTION: "cash_out" au lieu de "withdrawal"
-                request.amount(),
-                fees,
-                agentCommission,
-                platformShare,
-                agent.idUser(),
-                "Retrait: " + request.description()
-        );
-
-        log.info("💳 Exécution débit/credit - Client: {} → Agent: {}, Montant: {}, TotalDébit: {}, Frais: {}",
-                clientId, agent.idUser(), request.amount(), totalDebit, fees);
-
-        walletService.decrementBalance(clientId, totalDebit);
-        walletService.incrementBalance(agent.idUser(), request.amount());
-
-        distributeCommissions(transaction, agentCommission, platformShare);
-        transaction.setStatus("completed");
-        Transaction savedTransaction = transactionRepository.save(transaction);
-
-        log.info("✅ Retrait Cash-Out réussi - Transaction ID: {}", savedTransaction.getIdTransaction());
-
-        return mapToTransactionResponse(savedTransaction, getPhone(clientId), agent.phone(), agent.phone());
     }
 
-    // NOUVELLE MÉTHODE : Récupération réelle depuis User Service
+    // MÉTHODES PRIVÉES EXISTANTES (conservées)
     private UserProfileResponse findUserByCode(String userCode) {
         try {
             log.debug("🔍 Recherche utilisateur par code: {}", userCode);
 
-            // Déterminer le type d'utilisateur par le préfixe
             UserType userType = determineUserType(userCode);
 
             switch (userType) {
@@ -265,10 +523,9 @@ public class UniversalTransactionService {
             log.info("🔍 WALLET SERVICE - Appel UserService pour client: {}", clientCode);
 
             long startTime = System.currentTimeMillis();
-
             ResponseEntity<RoleInfoResponse> response = userServiceClient.getRoleInfoByCode("client", clientCode);
-
             long duration = System.currentTimeMillis() - startTime;
+
             log.info("🔍 WALLET SERVICE - Réponse reçue en {}ms", duration);
 
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
@@ -342,7 +599,6 @@ public class UniversalTransactionService {
         }
     }
 
-    // MÉTHODE : Conversion de RoleInfoResponse vers UserProfileResponse
     private UserProfileResponse convertToUserProfileResponse(RoleInfoResponse roleInfo) {
         return new UserProfileResponse(
                 roleInfo.idUser(),
@@ -357,7 +613,33 @@ public class UniversalTransactionService {
         );
     }
 
-    // MÉTHODES PRIVÉES EXISTANTES
+    /**
+     * CRÉATION DE LA TRANSACTION AVEC STATUT INITIAL
+     */
+    private Transaction createTransaction(Long senderId, Long receiverId, String type,
+                                          BigDecimal amount, BigDecimal fees,
+                                          BigDecimal commissionAgent, BigDecimal partPlateforme,
+                                          Long agentId, String description) {
+        Transaction transaction = new Transaction();
+        transaction.setIdSender(senderId);
+        transaction.setIdReceiver(receiverId);
+        transaction.setType(type);
+        transaction.setMontant(amount);
+        transaction.setFrais(fees);
+        transaction.setCommissionAgent(commissionAgent);
+        transaction.setPartPlateforme(partPlateforme);
+        transaction.setIdAgentImplique(agentId);
+        transaction.setDescription(description);
+        transaction.setStatus("pending"); // Statut initial
+        transaction.setDate(LocalDateTime.now());
+
+        Transaction savedTransaction = transactionRepository.save(transaction);
+        log.info("📝 Transaction créée: ID {} - Type: {} - Statut: {}",
+                savedTransaction.getIdTransaction(), type, "pending");
+
+        return savedTransaction;
+    }
+
     private Long getAgentIdIfApplicable(String senderRole, String receiverRole, Long senderId, Long receiverId) {
         if ("agent".equals(senderRole)) return senderId;
         if ("agent".equals(receiverRole)) return receiverId;
@@ -424,19 +706,6 @@ public class UniversalTransactionService {
         }
     }
 
-    private void validateTransaction(Long senderId, Long receiverId, BigDecimal amount, String pin) {
-        validatePIN(senderId, pin);
-
-        // S'assurer que le wallet existe
-        walletService.getOrCreateWallet(senderId);
-        walletService.getOrCreateWallet(receiverId);
-
-        BigDecimal balance = walletService.getMyBalance(senderId);
-        if (balance.compareTo(amount) < 0) {
-            throw new InsufficientBalanceException("Solde insuffisant. Solde actuel: " + balance + " BIF, Montant demandé: " + amount + " BIF");
-        }
-    }
-
     private void validatePIN(Long userId, String pin) {
         if (!"1234".equals(pin)) {
             throw new InvalidPINException("PIN invalide");
@@ -445,7 +714,6 @@ public class UniversalTransactionService {
 
     private void validateAgentRole(Long agentId) {
         try {
-            // Essayer de trouver l'agent par son ID directement
             ResponseEntity<UserProfileResponse> response = userServiceClient.getUserById(agentId);
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 UserProfileResponse agent = response.getBody();
@@ -462,46 +730,17 @@ public class UniversalTransactionService {
         }
     }
 
-    private Transaction createTransaction(Long senderId, Long receiverId, String type,
-                                          BigDecimal amount, BigDecimal fees,
-                                          BigDecimal commissionAgent, BigDecimal partPlateforme,
-                                          Long agentId, String description) {
-        Transaction transaction = new Transaction();
-        transaction.setIdSender(senderId);
-        transaction.setIdReceiver(receiverId);
-        transaction.setType(type);
-        transaction.setMontant(amount);
-        transaction.setFrais(fees);
-        transaction.setCommissionAgent(commissionAgent);
-        transaction.setPartPlateforme(partPlateforme);
-        transaction.setIdAgentImplique(agentId);
-        transaction.setDescription(description);
-        transaction.setStatus("pending");
-        transaction.setDate(LocalDateTime.now());
-
-        Transaction savedTransaction = transactionRepository.save(transaction);
-        log.info("📝 Transaction créée: ID {} - Type: {} - Statut: {}",
-                savedTransaction.getIdTransaction(), type, "pending");
-
-        return savedTransaction;
-    }
-
-    private void executeTransfer(Long senderId, Long receiverId, BigDecimal amount, BigDecimal totalDebit) {
-        log.info("💳 Début exécution transfert - Sender: {}, Receiver: {}, Amount: {}, TotalDebit: {}",
-                senderId, receiverId, amount, totalDebit);
-
+    /**
+     * MISE À JOUR DU TIMESTAMP DU WALLET
+     */
+    private void updateWalletTimestamp(Long userId) {
         try {
-            // Décrémenter le sender
-            walletService.decrementBalance(senderId, totalDebit);
-            log.info("✅ Sender {} décrementé de {} BIF", senderId, totalDebit);
-
-            // Incrémenter le receiver
-            walletService.incrementBalance(receiverId, amount);
-            log.info("✅ Receiver {} incrémenté de {} BIF", receiverId, amount);
-
+            walletRepository.findByIdUser(userId).ifPresent(wallet -> {
+                wallet.setUpdatedAt(LocalDateTime.now());
+                walletRepository.save(wallet);
+            });
         } catch (Exception e) {
-            log.error("❌ Erreur lors de l'exécution du transfert: {}", e.getMessage());
-            throw e;
+            log.warn("⚠️ Impossible de mettre à jour le timestamp du wallet {}: {}", userId, e.getMessage());
         }
     }
 
@@ -563,5 +802,9 @@ public class UniversalTransactionService {
 
     public static class InvalidAgentException extends RuntimeException {
         public InvalidAgentException(String message) { super(message); }
+    }
+
+    public static class WalletNotFoundException extends RuntimeException {
+        public WalletNotFoundException(String message) { super(message); }
     }
 }
