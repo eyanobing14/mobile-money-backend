@@ -3,7 +3,7 @@ package com.mobilemoney.walletservice.controller;
 
 import com.mobilemoney.walletservice.config.CustomUserDetails;
 import com.mobilemoney.walletservice.entity.FeeConfiguration;
-import com.mobilemoney.walletservice.service.DynamicFeeService;
+import com.mobilemoney.walletservice.service.FeeCalculationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -21,7 +21,7 @@ import java.util.Map;
 @Tag(name = "Configuration des Frais", description = "API pour la gestion dynamique des frais (super_admin uniquement)")
 public class FeeConfigurationController {
 
-    private final DynamicFeeService dynamicFeeService;
+    private final FeeCalculationService feeCalculationService;
 
     @GetMapping
     @Operation(summary = "Lister toutes les configurations de frais")
@@ -29,8 +29,19 @@ public class FeeConfigurationController {
             @AuthenticationPrincipal CustomUserDetails adminDetails) {
 
         validateSuperAdminRole(adminDetails);
-        List<FeeConfiguration> configurations = dynamicFeeService.getAllFeeConfigurations();
+        List<FeeConfiguration> configurations = feeCalculationService.getAllFeeConfigurations();
         return ResponseEntity.ok(configurations);
+    }
+
+    @GetMapping("/{idFrais}")
+    @Operation(summary = "Obtenir une configuration de frais par ID")
+    public ResponseEntity<FeeConfiguration> getFeeConfigurationById(
+            @PathVariable Long idFrais,
+            @AuthenticationPrincipal CustomUserDetails adminDetails) {
+
+        validateSuperAdminRole(adminDetails);
+        FeeConfiguration configuration = feeCalculationService.getFeeConfigurationById(idFrais);
+        return ResponseEntity.ok(configuration);
     }
 
     @PutMapping("/{idFrais}")
@@ -41,7 +52,7 @@ public class FeeConfigurationController {
             @AuthenticationPrincipal CustomUserDetails adminDetails) {
 
         validateSuperAdminRole(adminDetails);
-        FeeConfiguration configuration = dynamicFeeService.updateFeeConfiguration(idFrais, updatedConfig);
+        FeeConfiguration configuration = feeCalculationService.updateFeeConfiguration(idFrais, updatedConfig);
         return ResponseEntity.ok(configuration);
     }
 
@@ -53,7 +64,7 @@ public class FeeConfigurationController {
             @AuthenticationPrincipal CustomUserDetails adminDetails) {
 
         validateSuperAdminRole(adminDetails);
-        dynamicFeeService.adjustFeesBasedOnVolume(typeFrais, dailyVolume);
+        feeCalculationService.adjustFeesBasedOnVolume(typeFrais, dailyVolume);
 
         return ResponseEntity.ok(Map.of(
                 "message", "Frais ajustés avec succès",
@@ -63,7 +74,7 @@ public class FeeConfigurationController {
     }
 
     private void validateSuperAdminRole(CustomUserDetails userDetails) {
-        if (!"super_admin".equals(userDetails.getRole())) {
+        if (userDetails == null || !"super_admin".equals(userDetails.getRole())) {
             throw new AccessDeniedException("Accès réservé aux super administrateurs");
         }
     }

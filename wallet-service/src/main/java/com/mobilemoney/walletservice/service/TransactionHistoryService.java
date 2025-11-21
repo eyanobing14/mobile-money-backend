@@ -1,4 +1,3 @@
-// [file name]: TransactionHistoryService.java
 package com.mobilemoney.walletservice.service;
 
 import com.mobilemoney.walletservice.dto.PaginationInfo;
@@ -6,9 +5,11 @@ import com.mobilemoney.walletservice.dto.TransactionListResponse;
 import com.mobilemoney.walletservice.dto.TransactionResponse;
 import com.mobilemoney.walletservice.entity.Transaction;
 import com.mobilemoney.walletservice.repository.TransactionRepository;
+import com.mobilemoney.walletservice.specification.TransactionSpecifications;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -26,8 +27,14 @@ public class TransactionHistoryService {
                                                        BigDecimal minAmount, BigDecimal maxAmount,
                                                        Pageable pageable) {
 
-        Page<Transaction> transactions = transactionRepository.findUserTransactionsWithFilters(
-                userId, type, status, startDate, endDate, minAmount, maxAmount, pageable);
+        // Construction de la specification avec tous les filtres
+        Specification<Transaction> spec = Specification.where(TransactionSpecifications.hasUserId(userId))
+                .and(TransactionSpecifications.hasType(type))
+                .and(TransactionSpecifications.hasStatus(status))
+                .and(TransactionSpecifications.dateBetween(startDate, endDate))
+                .and(TransactionSpecifications.amountBetween(minAmount, maxAmount));
+
+        Page<Transaction> transactions = transactionRepository.findAll(spec, pageable);
 
         List<TransactionResponse> transactionResponses = transactions.getContent().stream()
                 .map(this::mapToTransactionResponse)

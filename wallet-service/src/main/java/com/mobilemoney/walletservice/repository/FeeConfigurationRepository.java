@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -20,4 +21,11 @@ public interface FeeConfigurationRepository extends JpaRepository<FeeConfigurati
                                                  @Param("montant") java.math.BigDecimal montant);
 
     boolean existsByTypeFrais(String typeFrais);
+
+    // NOUVELLES METHODES POUR LES FRAIS UNIVERSELS
+    Optional<FeeConfiguration> findByTypeFraisAndCategorie(String typeFrais, String categorie);
+
+    List<FeeConfiguration> findByCategorie(String categorie);
+
+    boolean existsByTypeFraisAndCategorie(String typeFrais, String categorie);
 }

@@ -1,4 +1,3 @@
-// [file name]: FeeConfiguration.java
 package com.mobilemoney.walletservice.entity;
 
 import jakarta.persistence.*;
@@ -18,8 +17,8 @@ public class FeeConfiguration {
     @Column(name = "id_frais")
     private Long idFrais;
 
-    @Column(name = "type_frais", nullable = false, length = 20)
-    private String typeFrais;
+    @Column(name = "type_frais", nullable = false, length = 50)
+    private String typeFrais; // Pas de contrainte CHECK
 
     @Column(precision = 5, scale = 2)
     private BigDecimal pourcentage;
@@ -41,6 +40,9 @@ public class FeeConfiguration {
 
     @Column(name = "part_agent", precision = 5, scale = 2)
     private BigDecimal partAgent = BigDecimal.valueOf(30.00);
+
+    @Column(name = "categorie", length = 20)
+    private String categorie = "standard";
 
     @Column(name = "updated_by")
     private Long updatedBy;

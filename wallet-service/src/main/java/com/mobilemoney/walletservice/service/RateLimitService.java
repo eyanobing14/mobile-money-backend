@@ -1,4 +1,3 @@
-// [file name]: RateLimitService.java
 package com.mobilemoney.walletservice.service;
 
 import lombok.extern.slf4j.Slf4j;

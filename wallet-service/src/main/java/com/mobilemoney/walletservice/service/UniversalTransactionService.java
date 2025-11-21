@@ -29,6 +29,18 @@ public class UniversalTransactionService {
     private final MonitoringAspect monitoringAspect;
     private final WalletService walletService;
 
+    private String determineTransactionTypeForValidation(String senderRole, String receiverRole) {
+        if ("client".equals(senderRole) && "marchand".equals(receiverRole)) {
+            return "paiement_marchand";
+        } else if ("agent".equals(senderRole) && "client".equals(receiverRole)) {
+            return "cash_in";
+        } else if ("client".equals(senderRole) && "agent".equals(receiverRole)) {
+            return "cash_out";
+        } else {
+            return senderRole.toLowerCase() + "_to_" + receiverRole.toLowerCase();
+        }
+    }
+
     // VALIDATION DU RECEIVER - CORRIGÉE
     public TransactionValidationResponse validateReceiver(TransactionValidationRequest request) {
         log.info("🔍 Validation receiver: {} pour {}", request.receiverCode(), request.transactionType());
@@ -46,9 +58,8 @@ public class UniversalTransactionService {
         }
 
         // Calculer les frais selon le type de transaction et les rôles
-        BigDecimal fees = feeCalculationService.calculateUniversalFees(
-                getCurrentUserRole(),
-                receiver.role(),
+        BigDecimal fees = feeCalculationService.calculateFeesFromDatabase(
+                determineTransactionTypeForValidation(getCurrentUserRole(), receiver.role()),
                 request.amount()
         );
 
@@ -88,7 +99,11 @@ public class UniversalTransactionService {
 
             // 4. CALCUL DES FRAIS
             String senderRole = getCurrentUserRole();
-            BigDecimal fees = feeCalculationService.calculateUniversalFees(senderRole, receiver.role(), request.amount());
+            BigDecimal fees = feeCalculationService.calculateFeesFromDatabase(
+                    determineTransactionType(senderRole, receiver.role()),
+                    request.amount()
+            );
+
             BigDecimal totalDebit = request.amount().add(fees);
 
             log.info("💰 Calcul frais: Montant={}, Frais={}, TotalDébit={}",
@@ -181,7 +196,7 @@ public class UniversalTransactionService {
             validateBalanceAndPIN(senderId, request.amount(), request.pin(), receiver.role());
 
             // 4. CALCUL DES FRAIS SPÉCIFIQUES PAIEMENT MARCHAND
-            BigDecimal fees = feeCalculationService.calculateUniversalFees(senderRole, receiver.role(), request.amount());
+            BigDecimal fees = feeCalculationService.calculateFeesFromDatabase("paiement_marchand", request.amount());
             BigDecimal totalDebit = request.amount().add(fees);
 
             log.info("💰 Calcul frais paiement: Montant={}, Frais={}, TotalDébit={}",
@@ -296,7 +311,10 @@ public class UniversalTransactionService {
 
         // Calcul des frais pour la validation
         String senderRole = getCurrentUserRole();
-        BigDecimal fees = feeCalculationService.calculateUniversalFees(senderRole, receiverRole, amount);
+        BigDecimal fees = feeCalculationService.calculateFeesFromDatabase(
+                determineTransactionType(senderRole, receiverRole),
+                amount
+        );
         BigDecimal totalRequired = amount.add(fees);
 
         log.debug("🔍 Validation solde: SoldeActuel={}, Montant={}, Frais={}, TotalRequis={}",
@@ -411,7 +429,7 @@ public class UniversalTransactionService {
             }
 
             // 4. CALCUL DES FRAIS
-            BigDecimal fees = feeCalculationService.calculateUniversalFees("agent", "client", request.amount());
+            BigDecimal fees = feeCalculationService.calculateFeesFromDatabase("cash_in", request.amount());
             BigDecimal netAmount = request.amount().subtract(fees);
 
             // 5. VALIDATION DU SOLDE AGENT
@@ -502,7 +520,7 @@ public class UniversalTransactionService {
 
             validatePIN(clientId, request.pin());
 
-            BigDecimal fees = feeCalculationService.calculateUniversalFees("client", "agent", request.amount());
+            BigDecimal fees = feeCalculationService.calculateFeesFromDatabase("cash_out", request.amount());
             BigDecimal totalDebit = request.amount().add(fees);
 
             // Validation solde client
@@ -572,6 +590,23 @@ public class UniversalTransactionService {
             }
 
             throw e;
+        }
+    }
+
+    /**
+     * NOUVELLE MÉTHODE: Détermine le type de transaction selon les rôles
+     */
+    private String determineTransactionType(String senderRole, String receiverRole) {
+        // Mapping direct entre rôles et types de transaction
+        if ("client".equals(senderRole) && "marchand".equals(receiverRole)) {
+            return "paiement_marchand";
+        } else if ("agent".equals(senderRole) && "client".equals(receiverRole)) {
+            return "cash_in";
+        } else if ("client".equals(senderRole) && "agent".equals(receiverRole)) {
+            return "cash_out";
+        } else {
+            // Pour les autres cas, utiliser la clé universelle
+            return senderRole.toLowerCase() + "_to_" + receiverRole.toLowerCase();
         }
     }
 

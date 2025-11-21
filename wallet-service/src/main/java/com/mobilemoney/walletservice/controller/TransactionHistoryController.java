@@ -1,4 +1,3 @@
-// [file name]: TransactionHistoryController.java
 package com.mobilemoney.walletservice.controller;
 
 import com.mobilemoney.walletservice.config.CustomUserDetails;
@@ -33,8 +32,8 @@ public class TransactionHistoryController {
     @Operation(summary = "Historique de mes transactions")
     public ResponseEntity<TransactionListResponse> getMyTransactions(
             @AuthenticationPrincipal CustomUserDetails userDetails,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(name = "page", defaultValue = "1") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
