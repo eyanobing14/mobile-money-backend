@@ -106,6 +106,25 @@ public class UserController {
         return ResponseEntity.ok(userService.getUserByIdInternal(userId));
     }
 
+    //
+    @PostMapping("/public/users/{userId}/validate-pin")
+    @Operation(summary = "Valider le PIN d'un utilisateur")
+    public ResponseEntity<Map<String, Object>> validateUserPIN(
+            @PathVariable("userId") Long userId,
+            @RequestBody Map<String, String> request) {
+
+        log.info("🔐 Validation PIN pour l'utilisateur: {}", userId);
+
+        String pin = request.get("pin");
+        boolean isValid = userService.validateUserPIN(userId, pin);
+
+        return ResponseEntity.ok(Map.of(
+                "user_id", userId,
+                "pin_valid", isValid,
+                "message", isValid ? "PIN valide" : "PIN invalide"
+        ));
+    }
+
     // === GESTION DES EXCEPTIONS ===
 
     @ExceptionHandler(UserService.UserNotFoundException.class)

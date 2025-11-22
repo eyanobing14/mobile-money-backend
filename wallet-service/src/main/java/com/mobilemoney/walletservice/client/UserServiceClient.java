@@ -8,6 +8,8 @@ import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 @FeignClient(name = "user-service", path = "/api/v1")
 public interface UserServiceClient {
 
@@ -26,6 +28,21 @@ public interface UserServiceClient {
     @GetMapping("/public/users/{userId}")
     ResponseEntity<UserProfileResponse> getUserByIdPublic(@PathVariable("userId") Long userId);
 
+    // ✅ MÉTHODE EXISTANTE: Validation PIN
+    @PostMapping("/public/users/{userId}/validate-pin")
+    @CircuitBreaker(name = "userService", fallbackMethod = "validateUserPINFallback")
+    ResponseEntity<Map<String, Object>> validateUserPIN(
+            @PathVariable("userId") Long userId,
+            @RequestBody Map<String, String> request);
+
+    // ✅ Fallback
+    default ResponseEntity<Map<String, Object>> validateUserPINFallback(Long userId, Map<String, String> request, Throwable t) {
+        return ResponseEntity.status(503).body(Map.of(
+                "user_id", userId,
+                "pin_valid", false,
+                "message", "Service temporairement indisponible"
+        ));
+    }
     // Fallback methods
     default ResponseEntity<RoleInfoResponse> getRoleInfoByCodeFallback(String roleType, String code, Throwable t) {
         return ResponseEntity.status(503).body(createFallbackRoleInfo(roleType));

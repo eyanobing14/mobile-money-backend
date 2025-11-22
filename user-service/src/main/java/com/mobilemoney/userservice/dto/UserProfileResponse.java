@@ -11,5 +11,7 @@ public record UserProfileResponse(
         String role,
         Boolean isActive,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        // ✅ - Pour usage interne seulement
+        String pinHash
 ) {}

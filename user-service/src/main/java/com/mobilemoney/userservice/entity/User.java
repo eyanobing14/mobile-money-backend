@@ -28,6 +28,10 @@ public class User {
     @Column(nullable = false, length = 20)
     private String role;
 
+    // ✅ AJOUTEZ CE CHAMP
+    @Column(name = "pin_hash", length = 6, nullable = false)
+    private String pinHash ;
+
     @Column(name = "is_active")
     private Boolean isActive = true;
 

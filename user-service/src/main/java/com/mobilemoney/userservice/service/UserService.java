@@ -5,6 +5,8 @@ import com.mobilemoney.userservice.entity.*;
 import com.mobilemoney.userservice.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +23,7 @@ public class UserService {
     private final ClientRepository clientRepository;
     private final AgentRepository agentRepository;
     private final MarchandRepository marchandRepository;
+    private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     // Exceptions
     public static class UserNotFoundException extends RuntimeException {
@@ -243,7 +246,8 @@ public class UserService {
                 user.getRole(),
                 user.getIsActive(),
                 user.getCreatedAt(),
-                user.getUpdatedAt()
+                user.getUpdatedAt(),
+                user.getPinHash()
         );
     }
 
@@ -257,5 +261,38 @@ public class UserService {
     public UserProfileResponse getUserByIdInternal(Long userId) {
         User user = findUserById(userId);
         return mapToUserProfileResponse(user);
+    }
+
+    public boolean validateUserPIN(Long userId, String pin) {
+        User user = findUserById(userId);
+
+        if (pin == null || pin.trim().isEmpty()) {
+            throw new InvalidPINException("PIN non fourni");
+        }
+
+        if (user.getPinHash() == null || user.getPinHash().trim().isEmpty()) {
+            throw new InvalidPINException("PIN non configuré");
+        }
+
+        // ✅ CORRECTION: Utiliser BCrypt pour comparer le hash
+        boolean isValid = passwordEncoder.matches(pin, user.getPinHash());
+
+        if (!isValid) {
+            log.warn("❌ PIN invalide pour l'utilisateur: {}", userId);
+            throw new InvalidPINException("PIN invalide");
+        }
+
+        log.info("✅ PIN validé avec succès pour l'utilisateur: {}", userId);
+        return true;
+    }
+    // ✅ NOUVELLE MÉTHODE: Hasher un PIN (pour création/modification)
+    public String hashPIN(String pin) {
+        return passwordEncoder.encode(pin);
+    }
+
+
+    // Dans UserService.java - Ajoutez cette exception
+    public static class InvalidPINException extends RuntimeException {
+        public InvalidPINException(String message) { super(message); }
     }
 }
