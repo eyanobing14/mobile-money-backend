@@ -1,4 +1,3 @@
-// [file name]: WebConfig.java - CRÉER CE FICHIER
 package com.mobilemoney.walletservice.config;
 
 import org.springframework.context.annotation.Configuration;
@@ -14,7 +13,8 @@ public class WebConfig implements WebMvcConfigurer {
                 .allowedOrigins(
                         "http://localhost:8765",
                         "http://localhost:8082",
-                        "http://localhost:3000"
+                        "http://localhost:3000",
+                        "http://localhost:5173"  // ← AJOUTEZ CECI
                 )
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")

@@ -1,8 +1,10 @@
 package com.mobilemoney.walletservice.service;
 
+import com.mobilemoney.walletservice.client.UserServiceClient;
 import com.mobilemoney.walletservice.dto.PaginationInfo;
 import com.mobilemoney.walletservice.dto.TransactionListResponse;
 import com.mobilemoney.walletservice.dto.TransactionResponse;
+import com.mobilemoney.walletservice.dto.UserProfileResponse;
 import com.mobilemoney.walletservice.entity.Transaction;
 import com.mobilemoney.walletservice.repository.TransactionRepository;
 import com.mobilemoney.walletservice.specification.TransactionSpecifications;
@@ -10,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -21,6 +24,7 @@ import java.util.List;
 public class TransactionHistoryService {
 
     private final TransactionRepository transactionRepository;
+    private final UserServiceClient userServiceClient;
 
     public TransactionListResponse getUserTransactions(Long userId, String type, String status,
                                                        LocalDateTime startDate, LocalDateTime endDate,
@@ -66,23 +70,53 @@ public class TransactionHistoryService {
     private TransactionResponse mapToTransactionResponse(Transaction transaction) {
         BigDecimal montantNet = transaction.getMontant().subtract(transaction.getFrais());
 
+        // Récupérer les vrais numéros de téléphone depuis le service utilisateur
+        String senderPhone = getPhoneFromUserService(transaction.getIdSender());
+        String receiverPhone = getPhoneFromUserService(transaction.getIdReceiver());
+        String agentPhone = getPhoneFromUserService(transaction.getIdAgentImplique());
+
         return new TransactionResponse(
                 transaction.getIdTransaction(),
                 transaction.getType(),
                 transaction.getMontant(),
                 transaction.getFrais(),
                 montantNet,
-                getPhone(transaction.getIdSender()),
-                getPhone(transaction.getIdReceiver()),
-                getPhone(transaction.getIdAgentImplique()),
+                senderPhone,
+                receiverPhone,
+                agentPhone,
                 transaction.getStatus(),
                 transaction.getDate(),
                 transaction.getDescription()
         );
     }
 
-    private String getPhone(Long userId) {
-        return userId != null ? "+2577" + String.format("%07d", userId) : null;
+    private String getPhoneFromUserService(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+
+        try {
+            // Appeler le service utilisateur pour récupérer le profil
+            ResponseEntity<UserProfileResponse> response = userServiceClient.getUserByIdPublic(userId);
+
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                UserProfileResponse userProfile = response.getBody();
+
+                // Extraire le numéro de téléphone du UserProfileResponse
+                // Le champ est "phone" selon le record UserProfileResponse
+                String phone = userProfile.phone();
+
+                if (phone != null && !phone.isEmpty()) {
+                    return phone;
+                }
+            }
+        } catch (Exception e) {
+            // En cas d'erreur, retourner l'ID utilisateur comme fallback
+            return "ID: " + userId;
+        }
+
+        // Fallback si pas de numéro trouvé
+        return "ID: " + userId;
     }
 
     public static class TransactionNotFoundException extends RuntimeException {
