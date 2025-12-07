@@ -43,7 +43,7 @@ public class UniversalTransactionService {
         return determineTransactionType(senderRole, receiverRole);
     }
 
-    // VALIDATION DU RECEIVER - CORRIGÉE
+    // VALIDATION DU RECEIVER - CORRECTION APPLIQUÉE
     public TransactionValidationResponse validateReceiver(TransactionValidationRequest request) {
         log.info("🔍 Validation receiver: {} pour {}", request.receiverCode(), request.transactionType());
 
@@ -59,20 +59,47 @@ public class UniversalTransactionService {
             throw new InvalidTransactionException("Le receiver n'est pas actif: " + request.receiverCode());
         }
 
-        // Calculer les frais selon le type de transaction et les rôles
-        BigDecimal fees = feeCalculationService.calculateFeesFromDatabase(
-                determineTransactionTypeForValidation(getCurrentUserRole(), receiver.role()),
-                request.amount()
-        );
+        // Déterminer le type de transaction
+        String senderRole = getCurrentUserRole();
+        String transactionType = determineTransactionType(senderRole, receiver.role());
 
-        BigDecimal netAmount = request.amount().subtract(fees);
+        // Calculer les frais selon le type de transaction
+        BigDecimal fees = feeCalculationService.calculateFeesFromDatabase(transactionType, request.amount());
+
+        // CORRECTION : Calculer netAmount selon le type de transaction
+        BigDecimal netAmount;
+        BigDecimal totalDebit = request.amount().add(fees);
+
+        // Logique corrigée :
+        // - Pour les transferts entre mêmes rôles et paiements marchands, le receiver reçoit le montant complet
+        // - Pour les cash-in, le receiver reçoit montant - frais
+        // - Pour les cash-out/retrait, le receiver (agent) reçoit le montant complet
+
+        if (transactionType.startsWith("transfert_") ||
+                TYPE_PAIEMENT_MARCHAND.equals(transactionType)) {
+            // Transferts standard : receiver reçoit le montant complet
+            netAmount = request.amount();
+        } else if (TYPE_CASH_IN.equals(transactionType)) {
+            // Cash-In : receiver reçoit montant - frais
+            netAmount = request.amount().subtract(fees);
+        } else if (TYPE_CASH_OUT.equals(transactionType) || TYPE_RETRAIT_CLIENT.equals(transactionType)) {
+            // Cash-Out/Retrait : agent reçoit le montant complet
+            netAmount = request.amount();
+        } else {
+            // Par défaut
+            netAmount = request.amount();
+        }
+
+        log.info("✅ Validation - Type: {}, Montant: {}, Frais: {}, Net: {}, TotalDébit: {}",
+                transactionType, request.amount(), fees, netAmount, totalDebit);
 
         return new TransactionValidationResponse(
                 receiver.username(), // receiverName
                 receiver.role(),     // receiverType
                 request.amount(),    // amount
                 fees,               // fees
-                netAmount,          // netAmount
+                netAmount,          // netAmount CORRIGÉ
+                totalDebit,         // totalDebit
                 receiver.phone(),   // receiverPhone
                 "Validation réussie" // message
         );
@@ -97,19 +124,20 @@ public class UniversalTransactionService {
             validateRoleRestrictionsForTransfer(senderId, receiver);
 
             // 3. VALIDATION DU SOLDE ET PIN AVANT TOUTE OPÉRATION
-            validateBalanceAndPIN(senderId, request.amount(), request.pin(), receiver.role());
-
-            // 4. CALCUL DES FRAIS DEPUIS LA BASE DE DONNÉES
             String senderRole = getCurrentUserRole();
             String transactionType = determineTransactionType(senderRole, receiver.role());
-            BigDecimal fees = calculateFees(transactionType, request.amount());
 
+            // CORRECTION: Calcul des frais AVANT la validation
+            BigDecimal fees = calculateFees(transactionType, request.amount());
             BigDecimal totalDebit = request.amount().add(fees);
+
+            // CORRECTION: Valider avec totalDebit (montant + frais)
+            validateBalanceAndPIN(senderId, totalDebit, request.pin(), receiver.role());
 
             log.info("💰 Calcul frais: Type={}, Montant={}, Frais={}, TotalDébit={}",
                     transactionType, request.amount(), fees, totalDebit);
 
-            // 5. CRÉATION DE LA TRANSACTION (statut: pending)
+            // 4. CRÉATION DE LA TRANSACTION (statut: pending)
             transaction = createTransaction(
                     senderId,
                     receiver.idUser(),
@@ -122,10 +150,11 @@ public class UniversalTransactionService {
                     request.description()
             );
 
-            // 6. EXÉCUTION DU TRANSFERT (atomique)
+            // 5. EXÉCUTION DU TRANSFERT (atomique)
+            // CORRECTION IMPORTANTE: Le receiver reçoit le montant COMPLET
             executeAtomicTransfer(senderId, receiver.idUser(), request.amount(), totalDebit);
 
-            // 7. CALCUL ET DISTRIBUTION DES COMMISSIONS
+            // 6. CALCUL ET DISTRIBUTION DES COMMISSIONS
             BigDecimal agentCommission = calculateAgentCommission(fees, transactionType);
             BigDecimal platformShare = calculatePlatformShare(fees, agentCommission);
 
@@ -135,20 +164,21 @@ public class UniversalTransactionService {
             // Distribution des commissions
             distributeCommissions(transaction, agentCommission, platformShare);
 
-            // 8. MISE À JOUR FINALE DU STATUT
+            // 7. MISE À JOUR FINALE DU STATUT
             transaction.setStatus("completed");
             Transaction savedTransaction = transactionRepository.save(transaction);
 
             log.info("✅ Transfert universel réussi: Transaction ID: {}, Montant: {} BIF",
                     savedTransaction.getIdTransaction(), request.amount());
 
+            // CORRECTION: Le montant net dans la réponse est le montant complet (ce que receiver reçoit)
             return mapToTransactionResponse(savedTransaction, getPhone(senderId), receiver.phone(),
                     getAgentPhone(savedTransaction.getIdAgentImplique()));
 
         } catch (Exception e) {
             log.error("❌ Échec transfert universel: {}", e.getMessage());
 
-            // 9. GESTION D'ÉCHEC - Marquer la transaction comme failed
+            // 8. GESTION D'ÉCHEC - Marquer la transaction comme failed
             if (transaction != null) {
                 try {
                     transaction.setStatus("failed");
@@ -192,17 +222,17 @@ public class UniversalTransactionService {
                 throw new InvalidTransactionException("Seuls les clients peuvent effectuer des paiements marchands. Sender: " + senderRole);
             }
 
-            // 3. VALIDATION DU SOLDE ET PIN
-            validateBalanceAndPIN(senderId, request.amount(), request.pin(), receiver.role());
-
-            // 4. CALCUL DES FRAIS SPÉCIFIQUES PAIEMENT MARCHAND DEPUIS LA BD
+            // 3. CALCUL DES FRAIS AVANT VALIDATION
             BigDecimal fees = calculateFees(TYPE_PAIEMENT_MARCHAND, request.amount());
             BigDecimal totalDebit = request.amount().add(fees);
+
+            // CORRECTION: Validation avec totalDebit
+            validateBalanceAndPIN(senderId, totalDebit, request.pin(), receiver.role());
 
             log.info("💰 Calcul frais paiement: Montant={}, Frais={}, TotalDébit={}",
                     request.amount(), fees, totalDebit);
 
-            // 5. CRÉATION DE LA TRANSACTION (type: paiement_marchand)
+            // 4. CRÉATION DE LA TRANSACTION (type: paiement_marchand)
             transaction = createTransaction(
                     senderId,
                     receiver.idUser(),
@@ -215,17 +245,18 @@ public class UniversalTransactionService {
                     "Paiement: " + request.description()
             );
 
-            // 6. EXÉCUTION DU TRANSFERT
+            // 5. EXÉCUTION DU TRANSFERT
+            // CORRECTION: Receiver reçoit le montant complet
             executeAtomicTransfer(senderId, receiver.idUser(), request.amount(), totalDebit);
 
-            // 7. CALCUL ET DISTRIBUTION DES COMMISSIONS
+            // 6. CALCUL ET DISTRIBUTION DES COMMISSIONS
             BigDecimal agentCommission = calculateAgentCommission(fees, TYPE_PAIEMENT_MARCHAND);
             BigDecimal platformShare = calculatePlatformShare(fees, agentCommission);
 
             updateTransactionCommissions(transaction, agentCommission, platformShare);
             distributeCommissions(transaction, agentCommission, platformShare);
 
-            // 8. MISE À JOUR FINALE
+            // 7. MISE À JOUR FINALE
             transaction.setStatus("completed");
             Transaction savedTransaction = transactionRepository.save(transaction);
 
@@ -290,35 +321,28 @@ public class UniversalTransactionService {
     }
 
     /**
-     * VALIDATION COMPLÈTE DU SOLDE ET DU PIN
+     * VALIDATION COMPLÈTE DU SOLDE ET DU PIN - CORRIGÉE
      */
-    private void validateBalanceAndPIN(Long senderId, BigDecimal amount, String pin, String receiverRole) {
+    private void validateBalanceAndPIN(Long senderId, BigDecimal totalDebit, String pin, String receiverRole) {
         // Validation PIN
         validatePIN(senderId, pin);
 
         // Récupération du solde actuel
         BigDecimal currentBalance = walletService.getMyBalance(senderId);
 
-        // Calcul des frais pour la validation DEPUIS LA BD
-        String senderRole = getCurrentUserRole();
-        String transactionType = determineTransactionType(senderRole, receiverRole);
-        BigDecimal fees = calculateFees(transactionType, amount);
+        log.debug("🔍 Validation solde: SoldeActuel={}, TotalDébitRequis={}",
+                currentBalance, totalDebit);
 
-        BigDecimal totalRequired = amount.add(fees);
-
-        log.debug("🔍 Validation solde: SoldeActuel={}, Montant={}, Frais={}, TotalRequis={}, Type={}",
-                currentBalance, amount, fees, totalRequired, transactionType);
-
-        if (currentBalance.compareTo(totalRequired) < 0) {
+        if (currentBalance.compareTo(totalDebit) < 0) {
             throw new InsufficientBalanceException(
-                    String.format("Solde insuffisant. Solde actuel: %s BIF, Montant requis: %s BIF (montant: %s BIF + frais: %s BIF)",
-                            currentBalance, totalRequired, amount, fees)
+                    String.format("Solde insuffisant. Solde actuel: %s BIF, Total requis: %s BIF",
+                            currentBalance, totalDebit)
             );
         }
     }
 
     /**
-     * EXÉCUTION ATOMIQUE DU TRANSFERT
+     * EXÉCUTION ATOMIQUE DU TRANSFERT - CORRIGÉE POUR COMPORTEMENT COHÉRENT
      */
     private void executeAtomicTransfer(Long senderId, Long receiverId, BigDecimal amount,
                                        BigDecimal totalDebit) {
@@ -340,8 +364,10 @@ public class UniversalTransactionService {
                 );
             }
 
-            // DÉBIT DU SENDER
-            log.info("➖ Tentative de débit pour sender {}: {} BIF", senderId, totalDebit);
+            // DÉBIT DU SENDER (montant + frais)
+            BigDecimal frais = totalDebit.subtract(amount);
+            log.info("➖ Tentative de débit pour sender {}: {} BIF (montant: {} BIF + frais: {} BIF)",
+                    senderId, totalDebit, amount, frais);
 
             Wallet senderWallet = walletRepository.findByIdUser(senderId)
                     .orElseThrow(() -> new WalletNotFoundException("Wallet sender non trouvé: " + senderId));
@@ -358,8 +384,8 @@ public class UniversalTransactionService {
             log.info("✅ Sender {} débité de {} BIF. Nouveau solde: {} BIF",
                     senderId, totalDebit, newSenderBalance);
 
-            // CRÉDIT DU RECEIVER
-            log.info("➕ Tentative de crédit pour receiver {}: {} BIF", receiverId, amount);
+            // CRÉDIT DU RECEIVER (montant COMPLET)
+            log.info("➕ Tentative de crédit pour receiver {}: {} BIF (montant complet)", receiverId, amount);
 
             Wallet receiverWallet = walletRepository.findByIdUser(receiverId)
                     .orElseThrow(() -> new WalletNotFoundException("Wallet receiver non trouvé: " + receiverId));
@@ -378,6 +404,10 @@ public class UniversalTransactionService {
 
             log.info("📊 Soldes après transfert - Sender: {} BIF, Receiver: {} BIF",
                     senderBalanceAfter, receiverBalanceAfter);
+
+            // Log détaillé pour le débogage
+            log.info("📋 Détail transaction: Montant envoyé={}, Frais={}, Total débité={}, Montant reçu={}",
+                    amount, frais, totalDebit, amount);
 
         } catch (Exception e) {
             log.error("❌ Erreur lors de l'exécution atomique du transfert: {}", e.getMessage());
@@ -954,16 +984,21 @@ public class UniversalTransactionService {
         }
     }
 
+    /**
+     * MAPPING POUR LA RÉPONSE - CORRIGÉ POUR MONTRER LE BON MONTANT NET
+     */
     private TransactionResponse mapToTransactionResponse(Transaction transaction, String senderPhone,
                                                          String receiverPhone, String agentPhone) {
-        BigDecimal montantNet = transaction.getMontant().subtract(transaction.getFrais());
+        // CORRECTION: Le montant net est ce que le receiver reçoit
+        // Pour tous les transferts, le receiver reçoit le montant complet
+        BigDecimal montantNet = transaction.getMontant();
 
         return new TransactionResponse(
                 transaction.getIdTransaction(),
                 transaction.getType(),
                 transaction.getMontant(),
                 transaction.getFrais(),
-                montantNet,
+                montantNet,  // Receiver reçoit le montant complet
                 senderPhone,
                 receiverPhone,
                 agentPhone,

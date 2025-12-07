@@ -8,6 +8,7 @@ public record TransactionValidationResponse(
         BigDecimal amount,
         BigDecimal fees,
         BigDecimal netAmount,
+        BigDecimal totalDebit,  // Nouveau champ: ce que le sender paie au total
         String receiverPhone,
         String message
 ) {}
