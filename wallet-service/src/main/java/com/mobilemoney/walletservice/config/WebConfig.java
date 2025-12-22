@@ -14,7 +14,8 @@ public class WebConfig implements WebMvcConfigurer {
                         "http://localhost:8765",
                         "http://localhost:8082",
                         "http://localhost:3000",
-                        "http://localhost:5173"  // ← AJOUTEZ CECI
+                        "http://localhost:5173",
+                        "http://10.75.228.169:5173"
                 )
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")

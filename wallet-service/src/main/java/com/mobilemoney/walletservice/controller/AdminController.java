@@ -10,7 +10,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -20,6 +19,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -49,12 +49,11 @@ public class AdminController {
 
         validateAdminRole(adminDetails);
 
-        Pageable pageable = PageRequest.of(page - 1, size, Sort.by("date").descending());
+        Pageable pageable = PageRequest.of(page - 1, size);
 
         LocalDateTime startDateTime = startDate != null ? startDate.atStartOfDay() : null;
         LocalDateTime endDateTime = endDate != null ? endDate.atTime(LocalTime.MAX) : null;
 
-        // Implémentation simplifiée
         TransactionListResponse response = adminService.getAllTransactionsWithFilters(
                 type, status, agentId, startDateTime, endDateTime, minAmount, maxAmount, pageable);
 
@@ -81,7 +80,7 @@ public class AdminController {
 
         validateAdminRole(adminDetails);
 
-        Pageable pageable = PageRequest.of(page - 1, size, Sort.by("dateAttribution").descending());
+        Pageable pageable = PageRequest.of(page - 1, size);
 
         LocalDateTime startDateTime = startDate != null ? startDate.atStartOfDay() : null;
         LocalDateTime endDateTime = endDate != null ? endDate.atTime(LocalTime.MAX) : null;
@@ -117,9 +116,6 @@ public class AdminController {
         }
     }
 
-    // [file name]: AdminController.java (AJOUTS)
-// Ajouter ces méthodes au AdminController existant
-
     @GetMapping(value = "/transactions/export", produces = "text/csv")
     @Operation(summary = "Export CSV des transactions")
     public ResponseEntity<String> exportTransactionsCSV(
@@ -134,15 +130,14 @@ public class AdminController {
 
         validateAdminRole(adminDetails);
 
-        // Récupérer toutes les transactions sans pagination
-        Pageable pageable = Pageable.unpaged();
         LocalDateTime startDateTime = startDate != null ? startDate.atStartOfDay() : null;
         LocalDateTime endDateTime = endDate != null ? endDate.atTime(LocalTime.MAX) : null;
 
-        TransactionListResponse response = adminService.getAllTransactionsWithFilters(
-                type, status, agentId, startDateTime, endDateTime, minAmount, maxAmount, pageable);
+        // Utiliser la nouvelle méthode sans pagination
+        List<TransactionResponse> transactions = adminService.getAllTransactionsForExport(
+                type, status, agentId, startDateTime, endDateTime, minAmount, maxAmount);
 
-        String csvContent = exportService.exportTransactionsToCSV(response.data());
+        String csvContent = exportService.exportTransactionsToCSV(transactions);
 
         return ResponseEntity.ok()
                 .header("Content-Type", "text/csv; charset=UTF-8")
@@ -162,12 +157,26 @@ public class AdminController {
 
         validateAdminRole(adminDetails);
 
-        Pageable pageable = Pageable.unpaged();
         LocalDateTime startDateTime = startDate != null ? startDate.atStartOfDay() : null;
         LocalDateTime endDateTime = endDate != null ? endDate.atTime(LocalTime.MAX) : null;
 
-        AgentCommissionResponse response = adminService.getAgentCommissions(
-                idAgent, startDateTime, endDateTime, paidOnly, pageable);
+        // Utiliser la nouvelle méthode sans pagination
+        List<AgentCommissionResponse.CommissionDetail> commissions = adminService.getAgentCommissionsForExport(
+                idAgent, startDateTime, endDateTime, paidOnly);
+
+        // Créer une réponse temporaire pour l'export
+        AgentCommissionResponse response = new AgentCommissionResponse(
+                idAgent,
+                "A" + idAgent,
+                BigDecimal.ZERO, // Ces valeurs ne sont pas nécessaires pour l'export
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                new AgentCommissionResponse.CommissionPeriod(
+                        startDateTime != null ? startDateTime.toLocalDate() : LocalDate.now().minusMonths(1),
+                        endDateTime != null ? endDateTime.toLocalDate() : LocalDate.now()
+                ),
+                commissions
+        );
 
         String csvContent = exportService.exportCommissionsToCSV(response);
 
@@ -207,5 +216,11 @@ public class AdminController {
     public ResponseEntity<Map<String, String>> handleAgentNotFound(AdminService.AgentNotFoundException ex) {
         return ResponseEntity.status(404)
                 .body(Map.of("error", "agent_not_found", "message", ex.getMessage()));
+    }
+
+    @ExceptionHandler(AdminService.TransactionNotFoundException.class)
+    public ResponseEntity<Map<String, String>> handleTransactionNotFound(AdminService.TransactionNotFoundException ex) {
+        return ResponseEntity.status(404)
+                .body(Map.of("error", "transaction_not_found", "message", ex.getMessage()));
     }
 }

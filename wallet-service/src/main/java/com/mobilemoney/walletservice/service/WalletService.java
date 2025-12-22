@@ -1,4 +1,4 @@
-// [file name]: WalletService.java - CORRIGÉ
+
 package com.mobilemoney.walletservice.service;
 
 import com.mobilemoney.walletservice.dto.WalletResponse;
@@ -23,17 +23,14 @@ public class WalletService {
     private final WalletRepository walletRepository;
     private final TransactionRepository transactionRepository;
 
-
-    // ✅ CORRECTION : readOnly = true pour les lectures
-
     @Transactional(readOnly = true)
     public WalletResponse getMyWallet(Long userId) {
         log.info("📱 Récupération portefeuille pour user: {}", userId);
 
-        // ✅ SIMPLIFICATION : Plus besoin de créer, le wallet existe toujours
+        // SIMPLIFICATION : Plus besoin de créer, le wallet existe toujours
         Wallet wallet = findWalletByUserId(userId);
 
-        // Récupérer la dernière transaction
+        // Récupérer la dernière transaction - MÉTHODE CONSERVÉE
         Optional<Transaction> lastTransaction = transactionRepository.findLastTransactionByUserId(userId);
 
         // Compter le nombre total de transactions
@@ -53,12 +50,12 @@ public class WalletService {
     public BigDecimal getMyBalance(Long userId) {
         log.debug("💰 Récupération solde pour user: {}", userId);
 
-        // ✅ SIMPLIFICATION : Lecture directe
+        // SIMPLIFICATION : Lecture directe
         Wallet wallet = findWalletByUserId(userId);
         return wallet.getSolde();
     }
 
-    // ✅ NOUVELLE MÉTHODE SIMPLIFIÉE
+    // NOUVELLE MÉTHODE SIMPLIFIÉE
     private Wallet findWalletByUserId(Long userId) {
         return walletRepository.findByIdUser(userId)
                 .orElseThrow(() -> {
@@ -67,8 +64,6 @@ public class WalletService {
                 });
     }
 
-
-    // ✅ CORRECTION : Transactional SANS readOnly pour l'écriture
     @Transactional
     public Wallet getOrCreateWallet(Long userId) {
         return walletRepository.findByIdUser(userId)
@@ -80,6 +75,7 @@ public class WalletService {
                     return savedWallet;
                 });
     }
+
     private void updateWalletTimestamp(Long userId) {
         walletRepository.findByIdUser(userId).ifPresent(wallet -> {
             wallet.setUpdatedAt(LocalDateTime.now());
@@ -91,7 +87,7 @@ public class WalletService {
     public void decrementBalance(Long userId, BigDecimal amount) {
         log.info("➖ Décrémentation solde: {} BIF pour user: {}", amount, userId);
 
-        // ✅ GARANTIR QUE LE WALLET EXISTE
+        // GARANTIR QUE LE WALLET EXISTE
         getOrCreateWallet(userId);
 
         int updated = walletRepository.decrementBalance(userId, amount);
@@ -103,29 +99,26 @@ public class WalletService {
         log.info("✅ Solde décrémenté avec succès");
     }
 
-
-
     @Transactional(readOnly = true)
     public boolean hasSufficientBalance(Long userId, BigDecimal amount) {
-        // ✅ UTILISER LA MÉTHODE UNIFIÉE
+        // UTILISER LA MÉTHODE UNIFIÉE
         Wallet wallet = getOrCreateWallet(userId);
         return wallet.getSolde().compareTo(amount) >= 0;
     }
 
     @Transactional
     public void incrementBalance(Long userId, BigDecimal amount) {
-        // ✅ UTILISER LA MÉTHODE UNIFIÉE
+        // UTILISER LA MÉTHODE UNIFIÉE
         getOrCreateWallet(userId);
         walletRepository.incrementBalance(userId, amount);
         updateWalletTimestamp(userId);
     }
 
-    // ✅ MÉTHODE POUR VÉRIFIER L'EXISTENCE SANS CRÉATION
+    // MÉTHODE POUR VÉRIFIER L'EXISTENCE SANS CRÉATION
     @Transactional(readOnly = true)
     public boolean walletExists(Long userId) {
         return walletRepository.existsByIdUser(userId);
     }
-
 
     // Exceptions métier
     public static class WalletNotFoundException extends RuntimeException {
