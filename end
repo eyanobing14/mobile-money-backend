@@ -1,0 +1,8 @@
+*   [33m7eb620e[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmaster[m[33m)[m Merge remote-tracking branch 'origin/master'
+[31m|[m[32m\[m  
+[31m|[m * [33m9b8c8db[m[33m ([m[1;31morigin/master[m[33m)[m 5 tentatives block (retiré) mais logout fonctionnel
+* [32m|[m [33m910807e[m blockage des temptatives de login fonctionnel avec cleanup 30'
+[32m|[m[32m/[m  
+* [33m5619966[m 5 tentatives block login
+* [33m9f4b21c[m refresh ++ avec password
+* [33m5da4269[m initi avec auth

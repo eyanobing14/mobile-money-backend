@@ -1,0 +1,85 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: user-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/mobile_money_db
+    username: postgres
+    password: 62678063
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+
+# Eureka Client Configuration
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+  instance:
+    prefer-ip-address: true
+
+# Configuration JWT
+jwt:
+  secret: "superlongsecretkeythatshouldbechangedinprod2025mobilemoneysecure"
+
+# Feign Configuration
+feign:
+  client:
+    config:
+      default:
+        connectTimeout: 10000
+        readTimeout: 10000
+        loggerLevel: full
+  circuitbreaker:
+    enabled: true
+
+# Actuator
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      enabled: true
+
+# Swagger
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+
+# 🆕 LOGGING CORRIGÉ - SANS ESPACE APRÈS LES DEUX-POINTS
+logging:
+  level:
+    # RÉDUIRE LES LOGS BRUYANTS
+    org.springframework.web.servlet.handler: ERROR
+    org.springframework.web.servlet.mvc.method: ERROR
+    org.springframework.security: INFO
+    com.mobilemoney.userservice: DEBUG
+    org.springframework.web.servlet.DispatcherServlet: DEBUG
+    org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping: DEBUG
+    org.springframework.web.filter: DEBUG
+    org.springframework.security.web: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    org.hibernate.orm.jdbc.bind: TRACE
+    org.apache.catalina: ERROR
+    # Garder seulement les logs importants en DEBUG
+    com.mobilemoney.userservice.config.JwtAuthenticationFilter: DEBUG
+    com.mobilemoney.userservice.aspect.MonitoringAspect: DEBUG
+    org.springframework.cloud.openfeign: DEBUG
+    com.mobilemoney.userservice.client.AuthServiceClient: DEBUG
+    com.mobilemoney.userservice.controller.UserController: DEBUG
+    feign: DEBUG
