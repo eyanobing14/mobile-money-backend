@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: mobile-money-postgres
+    environment:
+      POSTGRES_DB: mobile_money_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 1234
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - mobile-money-network
+
+  pgadmin:
+    image: dpage/pgadmin4:9.4.0
+    container_name: mobile-money-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@mobilemoney.com
+      PGADMIN_DEFAULT_PASSWORD: admin123
+    ports:
+      - "8081:80"
+    depends_on:
+      - postgres
+    networks:
+      - mobile-money-network
+
+  auth-service:
+    build: ./auth-service
+    container_name: auth-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mobile_money_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: 1234
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres
+    networks:
+      - mobile-money-network
+
+volumes:
+  postgres_data:
+
+networks:
+  mobile-money-network:
+    driver: bridge
