@@ -45,9 +45,18 @@ public class TransactionHistoryController {
         LocalDateTime startDateTime = startDate != null ? startDate.atStartOfDay() : null;
         LocalDateTime endDateTime = endDate != null ? endDate.atTime(LocalTime.MAX) : null;
 
-        TransactionListResponse response = historyService.getUserTransactions(
-                userDetails.getUserId(), type, status, startDateTime, endDateTime,
-                minAmount, maxAmount, pageable);
+        TransactionListResponse response;
+        
+        // Si l'utilisateur est admin, récupérer toutes les transactions
+        String role = userDetails.getRole();
+        if ("admin".equalsIgnoreCase(role) || "ADMIN".equals(role)) {
+            response = historyService.getAllTransactions(
+                    type, status, startDateTime, endDateTime, minAmount, maxAmount, pageable);
+        } else {
+            response = historyService.getUserTransactions(
+                    userDetails.getUserId(), type, status, startDateTime, endDateTime,
+                    minAmount, maxAmount, pageable);
+        }
 
         return ResponseEntity.ok(response);
     }

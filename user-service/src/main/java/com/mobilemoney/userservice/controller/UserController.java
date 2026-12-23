@@ -14,6 +14,9 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 @Slf4j
 @RestController
@@ -34,10 +37,24 @@ public class UserController {
     }
 
     // CORRECTION : Ajouter le nom du path variable explicitement
+    @GetMapping("/admin/users")
+    @Operation(summary = "Lister les utilisateurs (admin uniquement)")
+    public ResponseEntity<UserListResponse> getUsers(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "createdAt,desc") String sort,
+            @AuthenticationPrincipal CustomUserDetails requesterDetails) {
+        log.info("🔍 Admin {} liste les utilisateurs - page: {}, size: {}, search: {}, status: {}, sort: {}",
+                requesterDetails.getUsername(), page, size, search, status, sort);
+        return ResponseEntity.ok(userService.getUserList(search, status, page, size, sort, requesterDetails.getUserId()));
+    }
+
     @GetMapping("/users/{userId}")
     @Operation(summary = "Récupérer un utilisateur (admin uniquement)")
     public ResponseEntity<UserProfileResponse> getUserById(
-            @PathVariable("userId") Long userId, // ← CORRECTION ICI
+            @PathVariable("userId") Long userId,
             @AuthenticationPrincipal CustomUserDetails requesterDetails) {
         log.info("🔍 Admin {} recherche utilisateur ID: {}", requesterDetails.getUsername(), userId);
         return ResponseEntity.ok(userService.getUserById(userId, requesterDetails.getUserId()));

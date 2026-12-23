@@ -10,7 +10,6 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
-// SecurityConfig.java
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity(prePostEnabled = true)
@@ -19,19 +18,41 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
-    // SecurityConfig.java
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
+                // Désactiver la protection CSRF car nous utilisons JWT
                 .csrf(csrf -> csrf.disable())
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+
+                // Configurer la gestion des sessions comme sans état
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+                )
+
+                // Configurer les autorisations
                 .authorizeHttpRequests(auth -> auth
-                        // Autoriser uniquement health check sans auth
-                        .requestMatchers("/api/v1/health").permitAll()
+                        // Endpoints publics
+                        .requestMatchers(
+                                // Health check
+                                "/api/v1/health",
+                                // Documentation Swagger/OpenAPI
+                                "/v3/api-docs/**",
+                                "/swagger-ui/**",
+                                "/swagger-ui.html",
+                                "/webjars/**",
+                                "/swagger-resources/**",
+                                "/configuration/**",
+                                // Authentification
+                                "/api/auth/**",
+                                // Inscription
+                                "/api/users/register"
+                        ).permitAll()
 
                         // Tous les autres endpoints nécessitent une authentification
                         .anyRequest().authenticated()
                 )
+
+                // Ajouter le filtre JWT avant le filtre d'authentification par nom d'utilisateur/mot de passe
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

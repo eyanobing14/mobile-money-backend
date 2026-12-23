@@ -26,6 +26,13 @@ spring:
         # =============================================
         # ROUTES POUR USER SERVICE - NE RIEN CHANGER
         # =============================================
+        - id: user-service-api
+          uri: lb://user-service
+          predicates:
+            - Path=/api/v1/admin/users/**, /api/v1/users/**, /api/v1/me, /api/v1/public/users/**
+          filters:
+            - StripPrefix=0  # Garde le préfixe /api
+            
         - id: user-service-all
           uri: lb://user-service
           predicates:

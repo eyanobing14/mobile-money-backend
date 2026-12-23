@@ -31,9 +31,31 @@ public class TransactionHistoryService {
                                                        BigDecimal minAmount, BigDecimal maxAmount,
                                                        Pageable pageable) {
 
+        return getUserTransactions(userId, type, status, startDate, endDate, minAmount, maxAmount, pageable, false);
+    }
+
+    public TransactionListResponse getAllTransactions(String type, String status,
+                                                      LocalDateTime startDate, LocalDateTime endDate,
+                                                      BigDecimal minAmount, BigDecimal maxAmount,
+                                                      Pageable pageable) {
+
+        return getUserTransactions(null, type, status, startDate, endDate, minAmount, maxAmount, pageable, true);
+    }
+
+    private TransactionListResponse getUserTransactions(Long userId, String type, String status,
+                                                        LocalDateTime startDate, LocalDateTime endDate,
+                                                        BigDecimal minAmount, BigDecimal maxAmount,
+                                                        Pageable pageable, boolean isAdminRequest) {
+
         // Construction de la specification avec tous les filtres
-        Specification<Transaction> spec = Specification.where(TransactionSpecifications.hasUserId(userId))
-                .and(TransactionSpecifications.hasType(type))
+        Specification<Transaction> spec = Specification.where(null);
+        
+        // N'appliquer le filtre userId que si ce n'est pas une requête admin
+        if (!isAdminRequest && userId != null) {
+            spec = spec.and(TransactionSpecifications.hasUserId(userId));
+        }
+        
+        spec = spec.and(TransactionSpecifications.hasType(type))
                 .and(TransactionSpecifications.hasStatus(status))
                 .and(TransactionSpecifications.dateBetween(startDate, endDate))
                 .and(TransactionSpecifications.amountBetween(minAmount, maxAmount));

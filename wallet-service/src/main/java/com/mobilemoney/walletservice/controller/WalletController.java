@@ -2,12 +2,16 @@
 package com.mobilemoney.walletservice.controller;
 
 import com.mobilemoney.walletservice.config.CustomUserDetails;
+import com.mobilemoney.walletservice.dto.AgentCommissionResponse;
 import com.mobilemoney.walletservice.dto.WalletResponse;
+import com.mobilemoney.walletservice.entity.Wallet;
 import com.mobilemoney.walletservice.service.WalletService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -49,5 +53,24 @@ public class WalletController {
     public ResponseEntity<Map<String, String>> handleInsufficientBalance(WalletService.InsufficientBalanceException ex) {
         return ResponseEntity.status(400)
                 .body(Map.of("error", "insufficient_balance", "message", ex.getMessage()));
+    }
+    
+    @GetMapping("/me/commissions")
+    @Operation(summary = "Récupérer mes commissions d'agent",
+            description = "Retourne les commissions gagnées par l'agent connecté")
+    @PreAuthorize("hasRole('AGENT')")
+    public ResponseEntity<AgentCommissionResponse> getMyCommissions(@AuthenticationPrincipal CustomUserDetails userDetails) {
+        AgentCommissionResponse commissions = walletService.getAgentCommissions(userDetails.getUserId());
+        return ResponseEntity.ok(commissions);
+    }
+    
+    @PostMapping("/admin")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Créer un portefeuille administrateur",
+              description = "Crée un nouveau portefeuille pour un administrateur",
+              security = @SecurityRequirement(name = "bearerAuth"))
+    public ResponseEntity<WalletResponse> createAdminWallet(@AuthenticationPrincipal CustomUserDetails userDetails) {
+        WalletResponse wallet = walletService.createWalletForAdmin(userDetails.getUserId());
+        return ResponseEntity.status(201).body(wallet);
     }
 }

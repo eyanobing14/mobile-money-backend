@@ -10,8 +10,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -88,6 +93,66 @@ public class UserService {
 
         User savedUser = userRepository.save(user);
         return mapToUserProfileResponse(savedUser);
+    }
+
+    @Transactional(readOnly = true)
+    public UserListResponse getUserList(String search, String status, int page, int size, String sort, Long requesterId) {
+        // Verify requester is admin
+        User requester = findUserById(requesterId);
+        validateAdminAccess(requester);
+
+        // Parse sort parameter (format: "field,direction")
+        String[] sortParams = sort.split(",");
+        String sortField = sortParams[0];
+        Sort.Direction sortDirection = sortParams.length > 1 && "desc".equalsIgnoreCase(sortParams[1]) 
+            ? Sort.Direction.DESC 
+            : Sort.Direction.ASC;
+
+        // Create pageable with sorting
+        Pageable pageable = PageRequest.of(
+            page, 
+            size, 
+            Sort.by(sortDirection, sortField)
+        );
+
+        // Convert status string to Boolean (null if not specified or invalid)
+        Boolean activeStatus = null;
+        if ("ACTIVE".equalsIgnoreCase(status)) {
+            activeStatus = true;
+        } else if ("INACTIVE".equalsIgnoreCase(status)) {
+            activeStatus = false;
+        }
+
+        // Search users based on parameters
+        Page<User> usersPage;
+        if (search != null && !search.trim().isEmpty()) {
+            // Search with query and optional status filter
+            usersPage = userRepository.searchUsers(
+                search.trim(),
+                activeStatus,
+                pageable
+            );
+        } else if (activeStatus != null) {
+            // Filter by status only
+            usersPage = userRepository.findByIsActive(activeStatus, pageable);
+        } else {
+            // Get all users
+            usersPage = userRepository.findAll(pageable);
+        }
+
+        // Map to DTOs
+        List<UserProfileResponse> userResponses = usersPage.getContent().stream()
+            .map(this::mapToUserProfileResponse)
+            .collect(Collectors.toList());
+
+        // Create response
+        return new UserListResponse(
+            userResponses,
+            usersPage.getNumber(),
+            usersPage.getTotalElements(),
+            usersPage.getTotalPages(),
+            usersPage.getSize()
+        );
     }
 
     public Map<String, Object> updateUserStatus(Long targetUserId, Boolean isActive, Long requesterId) {

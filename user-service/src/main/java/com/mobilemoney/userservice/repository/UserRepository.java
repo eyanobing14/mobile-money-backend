@@ -22,20 +22,20 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByEmailAndIdUserNot(String email, Long idUser);
 
     // 🗑️ SUPPRIMER cette méthode - elle référence 'client' qui n'existe plus
-    // @Query("SELECT u FROM User u LEFT JOIN FETCH u.client WHERE u.idUser = :userId")
-    // Optional<User> findByIdWithClient(@Param("userId") Long userId);
+    // Find users by active status with pagination
+    Page<User> findByIsActive(boolean isActive, Pageable pageable);
 
-    // Recherche avec LIKE pour la recherche globale
+    // Search users with optional status filter
     @Query("SELECT u FROM User u WHERE " +
-            "LOWER(u.phone) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
-            "LOWER(u.username) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
-            "LOWER(u.email) LIKE LOWER(CONCAT('%', :query, '%'))")
-    Page<User> searchUsers(@Param("query") String query, Pageable pageable);
-
-    @Query("SELECT u FROM User u WHERE " +
-            "(:role IS NULL OR u.role = :role) AND " +
+            "(:status IS NULL OR u.isActive = :status) AND " +
             "(LOWER(u.phone) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
             "LOWER(u.username) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
             "LOWER(u.email) LIKE LOWER(CONCAT('%', :query, '%')))")
-    Page<User> searchUsersByRole(@Param("query") String query, @Param("role") String role, Pageable pageable);
+    Page<User> searchUsers(
+            @Param("query") String query,
+            @Param("status") Boolean status,
+            Pageable pageable);
+
+    // Find all users with pagination and sorting
+    Page<User> findAll(Pageable pageable);
 }

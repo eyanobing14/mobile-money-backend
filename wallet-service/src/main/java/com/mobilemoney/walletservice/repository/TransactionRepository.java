@@ -14,23 +14,41 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 
 @Repository
-public interface TransactionRepository extends JpaRepository<Transaction, Long>,
-        JpaSpecificationExecutor<Transaction>,
-        TransactionRepositoryCustom {
+public interface TransactionRepository extends JpaRepository<Transaction, Long>, JpaSpecificationExecutor<Transaction> {
 
-    // Recherche pour l'utilisateur connecté
+    // Recherche pour l'utilisateur connecté (conservée pour compatibilité)
     @Query("SELECT t FROM Transaction t WHERE t.idSender = :userId OR t.idReceiver = :userId")
     Page<Transaction> findByUserId(@Param("userId") Long userId, Pageable pageable);
 
+    // Recherche admin avec tous les filtres (conservée)
+    @Query("SELECT t FROM Transaction t WHERE " +
+            "(:type IS NULL OR t.type = :type) " +
+            "AND (:status IS NULL OR t.status = :status) " +
+            "AND (:agentId IS NULL OR t.idAgentImplique = :agentId) " +
+            "AND (:startDate IS NULL OR t.date >= :startDate) " +
+            "AND (:endDate IS NULL OR t.date <= :endDate) " +
+            "AND (:minAmount IS NULL OR t.montant >= :minAmount) " +
+            "AND (:maxAmount IS NULL OR t.montant <= :maxAmount)")
+    Page<Transaction> findAllWithFilters(
+            @Param("type") String type,
+            @Param("status") String status,
+            @Param("agentId") Long agentId,
+            @Param("startDate") LocalDateTime startDate,
+            @Param("endDate") LocalDateTime endDate,
+            @Param("minAmount") BigDecimal minAmount,
+            @Param("maxAmount") BigDecimal maxAmount,
+            Pageable pageable);
+
     // Statistiques pour le dashboard admin
     @Query("SELECT COUNT(t), COALESCE(SUM(t.montant), 0), COALESCE(SUM(t.frais), 0) " +
-            "FROM Transaction t WHERE t.date BETWEEN :startDate AND :endDate")
+            "FROM Transaction t WHERE t.status = 'completed' " +
+            "AND t.date BETWEEN :startDate AND :endDate")
     Object[] getTransactionStats(@Param("startDate") LocalDateTime startDate,
                                  @Param("endDate") LocalDateTime endDate);
 
     // Dernière transaction d'un utilisateur
     @Query("SELECT t FROM Transaction t WHERE (t.idSender = :userId OR t.idReceiver = :userId) " +
-            "ORDER BY t.date DESC")
+            "ORDER BY t.date DESC LIMIT 1")
     Optional<Transaction> findLastTransactionByUserId(@Param("userId") Long userId);
 
     // Nombre total de transactions d'un utilisateur
