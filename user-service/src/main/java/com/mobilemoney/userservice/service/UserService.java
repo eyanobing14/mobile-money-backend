@@ -5,7 +5,6 @@ import com.mobilemoney.userservice.entity.*;
 import com.mobilemoney.userservice.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,7 +27,7 @@ public class UserService {
     private final ClientRepository clientRepository;
     private final AgentRepository agentRepository;
     private final MarchandRepository marchandRepository;
-    private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    private final PasswordEncoder passwordEncoder;
 
     // Exceptions
     public static class UserNotFoundException extends RuntimeException {

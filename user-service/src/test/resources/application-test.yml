@@ -19,6 +19,10 @@ spring:
 jwt:
   secret: "superlongsecretkeythatshouldbechangedinprod2025mobilemoneysecure"
 
+eureka:
+  client:
+    enabled: false
+
 logging:
   level:
     com.mobilemoney.userservice: DEBUG

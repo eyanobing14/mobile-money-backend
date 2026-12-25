@@ -5,10 +5,12 @@ import com.mobilemoney.userservice.client.AuthServiceClient;
 import com.mobilemoney.userservice.dto.TokenValidationResponse;
 import com.mobilemoney.userservice.entity.User;
 import com.mobilemoney.userservice.repository.UserRepository;
+import com.mobilemoney.userservice.service.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -21,6 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest
+@Import(SecurityConfig.class)
 class SecurityFilterComponentTest {
 
     @Autowired
@@ -34,6 +37,9 @@ class SecurityFilterComponentTest {
 
     @MockBean
     private JwtUtil jwtUtil;
+
+    @MockBean
+    private UserService userService;
 
     @Test
     void accessProtectedEndpoint_WithoutToken_ShouldReturnUnauthorized() throws Exception {
@@ -76,6 +82,7 @@ class SecurityFilterComponentTest {
         mockUser.setUsername("john");
         when(userRepository.findById(1L))
                 .thenReturn(Optional.of(mockUser));
+        when(userService.getMyProfile(1L)).thenReturn(null);
 
         // Act & Assert
         mockMvc.perform(get("/api/v1/me")
@@ -104,6 +111,8 @@ class SecurityFilterComponentTest {
 
         when(jwtUtil.validateTokenLocally("client.jwt.token"))
                 .thenReturn(true);
+        when(userService.getUserById(1L, 2L))
+                .thenThrow(new UserService.AccessDeniedException("Accès refusé"));
 
         // Act & Assert - Tentative d'accès à un endpoint admin
         mockMvc.perform(get("/api/v1/users/1")

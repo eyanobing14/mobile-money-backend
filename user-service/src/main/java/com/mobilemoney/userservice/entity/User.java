@@ -29,7 +29,7 @@ public class User {
     private String role;
 
     // ✅ AJOUTEZ CE CHAMP
-    @Column(name = "pin_hash", length = 6, nullable = false)
+    @Column(name = "pin_hash", length = 60, nullable = false)
     private String pinHash ;
 
     @Column(name = "is_active")
